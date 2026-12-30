@@ -5,6 +5,7 @@ pub const SCREEN_MENU: u64 = 0
 pub const SCREEN_PLAY: u64 = 1
 pub const SCREEN_PAUSED: u64 = 2
 pub const SCREEN_OVER: u64 = 3
+pub const SCREEN_DEBUG: u64 = 4
 
 /// Seconds a circle takes to fall from the ceiling to the floor.
 pub const FALL_SECONDS: f32 = 7.0
@@ -37,6 +38,7 @@ pub const COLOR_DIM: u64 = 0x9a9cb0ff
 pub const COLOR_HLINE_CIRCLE: u64 = 0x2ec4b6ff
 pub const COLOR_V_CIRCLE: u64 = 0xf2b84bff
 pub const COLOR_VLINE_CIRCLE: u64 = 0xff6f61ff
+pub const COLOR_CARET_CIRCLE: u64 = 0x9b7ff2ff
 pub const COLOR_GLYPH: u64 = 0xffffffff
 pub const COLOR_TRAIL: u64 = 0xffffffcc
 pub const COLOR_BUTTON: u64 = 0x2a2d3dff
@@ -51,6 +53,11 @@ pub const BUTTON_RETRY: u64 = 3
 pub const BUTTON_QUIT: u64 = 4
 pub const BUTTON_PAUSE: u64 = 5
 pub const BUTTON_REFRESH: u64 = 6
+pub const BUTTON_DEBUG: u64 = 7
+pub const BUTTON_BACK: u64 = 8
+/// Debug panel buttons: `BUTTON_LOWER + row` and `BUTTON_RAISE + row`.
+pub const BUTTON_LOWER: u64 = 20
+pub const BUTTON_RAISE: u64 = 30
 
 @derive(Copy, Eq, Show)
 pub struct Rect { x: f32, y: f32, w: f32, h: f32 }
@@ -86,10 +93,22 @@ pub struct Game {
     score: u64 = 0
     /// Pops that happened in the latest step, for the sound.
     pops_this_step: u64 = 0
+    /// Button presses since the last frame was drawn, for the click sound.
+    clicks_pending: u64 = 0
     /// The pitch of each of those pops (1.0 = normal), in order.
     pop_pitches: Vec<f32> = []
     spawn_timer: f32 = 0.0
     rng: u64 = 0x9e3779b97f4a7c15
+    /// Debug-menu tuning (see `debug.blood`); resets when the page reloads.
+    spawn_interval: f32 = SPAWN_SECONDS
+    ramp_multiplier: f32 = 1.0
+    ramp_every: f32 = 10.0
+    fall_time: f32 = FALL_SECONDS
+    /// The spawn interval in force during this run, after ramp steps.
+    current_interval: f32 = SPAWN_SECONDS
+    ramp_timer: f32 = 0.0
+    /// The screen the debug menu goes back to.
+    debug_return: u64 = SCREEN_MENU
     /// Which build is running, as the page reports it; shown on the main menu.
     build: str = ""
     /// The Refresh button was pressed; the next frame asks the page to reload.
@@ -129,10 +148,11 @@ pub fn field(g: Game) -> Rect {
     Rect { x: (g.w - fw) * 0.5, y: HUD_TOP + (avail_h - fh) * 0.5, w: fw, h: fh }
 }
 
-/// Play-area units fallen per second: a circle covers the play area's height in `FALL_SECONDS`,
-/// from just hidden above the ceiling to touching the floor.
-pub fn fall_speed() -> f32 {
-    FIELD_RATIO / FALL_SECONDS
+/// Play-area units fallen per second: a circle covers the play area's height in the Fall Time
+/// (`FALL_SECONDS` unless changed in the debug menu), from just hidden above the ceiling to
+/// touching the floor.
+pub fn fall_speed(g: Game) -> f32 {
+    FIELD_RATIO / g.fall_time
 }
 
 /// A circle can be popped only once its center is below the ceiling.
@@ -165,6 +185,7 @@ pub fn button_at(g: Game, p: Pt) -> u64 {
     if g.screen == SCREEN_MENU {
         if button_rect(g, menu_buttons_top(g), 0).contains(p) { return BUTTON_PLAY }
         if button_rect(g, menu_buttons_top(g), 1).contains(p) { return BUTTON_REFRESH }
+        if debug_button_rect(g, menu_buttons_top(g) + 2.0 * 74.0).contains(p) { return BUTTON_DEBUG }
     } else if g.screen == SCREEN_PLAY {
         if pause_rect(g).contains(p) { return BUTTON_PAUSE }
     } else if g.screen == SCREEN_PAUSED {
@@ -172,6 +193,9 @@ pub fn button_at(g: Game, p: Pt) -> u64 {
         if button_rect(g, top, 0).contains(p) { return BUTTON_RESUME }
         if button_rect(g, top, 1).contains(p) { return BUTTON_RETRY }
         if button_rect(g, top, 2).contains(p) { return BUTTON_QUIT }
+        if debug_button_rect(g, top + 3.0 * 74.0).contains(p) { return BUTTON_DEBUG }
+    } else if g.screen == SCREEN_DEBUG {
+        return debug_button_at(g, p)
     } else if g.screen == SCREEN_OVER {
         let top = over_buttons_top(g)
         if button_rect(g, top, 0).contains(p) { return BUTTON_RETRY }
@@ -192,6 +216,8 @@ pub fn start_run(mut g: Game) {
     g.pops_this_step = 0
     g.pop_pitches.clear()
     g.spawn_timer = 0.0
+    g.current_interval = g.spawn_interval
+    g.ramp_timer = 0.0
     g.screen = SCREEN_PLAY
 }
 
@@ -205,6 +231,7 @@ pub fn quit_to_menu(mut g: Game) {
 }
 
 pub fn press_button(mut g: Game, b: u64) {
+    g.clicks_pending += 1
     if b == BUTTON_PLAY || b == BUTTON_RETRY {
         start_run(mut g)
     } else if b == BUTTON_RESUME {
@@ -213,6 +240,15 @@ pub fn press_button(mut g: Game, b: u64) {
         quit_to_menu(mut g)
     } else if b == BUTTON_REFRESH {
         g.reload_requested = true
+    } else if b == BUTTON_DEBUG {
+        g.debug_return = g.screen
+        g.screen = SCREEN_DEBUG
+    } else if b == BUTTON_BACK {
+        g.screen = g.debug_return
+    } else if b >= BUTTON_RAISE && b < BUTTON_RAISE + DEBUG_ROWS {
+        nudge(mut g, b - BUTTON_RAISE, true)
+    } else if b >= BUTTON_LOWER && b < BUTTON_LOWER + DEBUG_ROWS {
+        nudge(mut g, b - BUTTON_LOWER, false)
     } else if b == BUTTON_PAUSE {
         g.stroke.clear()
         g.pressing = false
@@ -227,7 +263,11 @@ pub fn resize(mut g: Game, w: f32, h: f32) {
 
 /// Pauses a run in progress, for when the page is hidden.
 pub fn auto_pause(mut g: Game) {
-    if g.screen == SCREEN_PLAY { press_button(mut g, BUTTON_PAUSE) }
+    if g.screen == SCREEN_PLAY {
+        g.stroke.clear()
+        g.pressing = false
+        g.screen = SCREEN_PAUSED
+    }
 }
 
 // ── Input ─────────────────────────────────────────────────────────────────────────────────────
@@ -281,6 +321,8 @@ pub fn circle_color(glyph: u64) -> u64 {
         COLOR_HLINE_CIRCLE
     } else if glyph == GLYPH_VLINE {
         COLOR_VLINE_CIRCLE
+    } else if glyph == GLYPH_CARET {
+        COLOR_CARET_CIRCLE
     } else {
         COLOR_V_CIRCLE
     }
@@ -325,8 +367,16 @@ pub fn pop_all(mut g: Game, glyph: u64) {
 pub fn spawn(mut g: Game) {
     let left = CIRCLE_RADIUS + 0.02
     let x = left + next_unit(mut g) * (1.0 - 2.0 * left)
-    let pick = next_unit(mut g) * 3.0
-    let glyph = if pick < 1.0 { GLYPH_HLINE } else if pick < 2.0 { GLYPH_VLINE } else { GLYPH_V }
+    let pick = next_unit(mut g) * 4.0
+    let glyph = if pick < 1.0 {
+        GLYPH_HLINE
+    } else if pick < 2.0 {
+        GLYPH_VLINE
+    } else if pick < 3.0 {
+        GLYPH_V
+    } else {
+        GLYPH_CARET
+    }
     // Starts just hidden above the ceiling and slides down from behind it.
     g.circles.push(Circle { x: x, y: -CIRCLE_RADIUS, glyph: glyph })
 }
@@ -350,9 +400,14 @@ pub fn step(mut g: Game, dt_in: f32) {
     g.spawn_timer -= dt
     if g.spawn_timer <= 0.0 {
         spawn(mut g)
-        g.spawn_timer += SPAWN_SECONDS
+        g.spawn_timer += g.current_interval
     }
-    let dy = fall_speed() * dt
+    g.ramp_timer += dt
+    if g.ramp_timer >= g.ramp_every {
+        g.ramp_timer -= g.ramp_every
+        g.current_interval = std.f32.max(g.current_interval * g.ramp_multiplier, MIN_INTERVAL)
+    }
+    let dy = fall_speed(g) * dt
     let lost = false
     let kept: Vec<Circle> = []
     for c in g.circles {

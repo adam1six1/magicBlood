@@ -3,14 +3,42 @@
 namespace magicblood
 
 pub const SOUND_POP: u64 = 1
+pub const SOUND_CLICK: u64 = 2
 
 /// Seconds the pop lasts.
 pub const POP_SOUND_SECONDS: f32 = 0.09
+/// Seconds the button click lasts.
+pub const CLICK_SOUND_SECONDS: f32 = 0.025
 
 /// How many samples `id` needs at `rate` samples per second (0 for an unknown sound).
 pub fn sound_len(id: u64, rate: f32) -> u64 {
-    if id != SOUND_POP || rate < 8000.0 || rate > 384000.0 { return 0 }
-    (POP_SOUND_SECONDS * rate).to_u64() + 1
+    if rate < 8000.0 || rate > 384000.0 { return 0 }
+    if id == SOUND_POP { return (POP_SOUND_SECONDS * rate).to_u64() + 1 }
+    if id == SOUND_CLICK { return (CLICK_SOUND_SECONDS * rate).to_u64() + 1 }
+    0
+}
+
+/// Writes sound `id`'s samples and returns how many it wrote (0 for an unknown sound).
+pub fn synth(id: u64, rate: f32, mut out: [f32]) -> u64 {
+    if id == SOUND_POP { return synth_pop(rate, mut out) }
+    if id == SOUND_CLICK { return synth_click(rate, mut out) }
+    0
+}
+
+/// A short, quiet tick for button presses: a high tone and a little noise, gone in 25 ms.
+@overflow(wrap)
+pub fn synth_click(rate: f32, mut out: [f32]) -> u64 {
+    let n = std.num.min(sound_len(SOUND_CLICK, rate), out.len())
+    let noise: u32 = 0x2468ace
+    for i in 0..n {
+        let t = i.to_f32() / rate
+        let env = (1.0 - std.f32.exp(-t * 4000.0)) * std.f32.exp(-t * 220.0)
+        noise = noise * 1664525 + 1013904223
+        let white = (noise >> 8).to_f32() / 8388608.0 - 1.0
+        let tone = std.f32.sin(std.f32.TAU * 1800.0 * t)
+        out[i] = std.f32.clamp((tone * 0.7 + white * 0.3) * env * 0.3, -1.0, 1.0)
+    }
+    n
 }
 
 /// A short pop: a quick downward pitch sweep with a fast attack and decay, plus a tiny click

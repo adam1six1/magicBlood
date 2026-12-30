@@ -58,6 +58,7 @@ pub fn mb_frame(handle: u64, dt: f32, mut out: [u8]) -> u32 {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
     step(mut g, dt)
     let used = render(mut out, g)
+    g.clicks_pending = 0
     let _ = std.hot.try_box_put(handle, move g)
     used.to_u32()
 }
@@ -71,8 +72,7 @@ pub fn mb_sound_len(id: u32, rate: f32) -> u32 {
 /// Writes sound `id`'s samples at `rate` into `out` and returns how many it wrote.
 @export("mb_sound")
 pub fn mb_sound(id: u32, rate: f32, mut out: [f32]) -> u32 {
-    if id.to_u64() != SOUND_POP { return 0 }
-    synth_pop(rate, mut out).to_u32()
+    synth(id.to_u64(), rate, mut out).to_u32()
 }
 
 /// Keep-alive anchor: building from this root keeps every export in the module.

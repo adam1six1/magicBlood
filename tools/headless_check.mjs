@@ -33,7 +33,8 @@ globalThis.document = {
   addEventListener: on('document'),
   hidden: false,
 };
-let soundsPlayed = 0;
+let soundsPlayed = 0;   // pops
+let clicksPlayed = 0;
 let soundSamples = null;
 class FakeAudioContext {
   constructor() { this.state = 'suspended'; this.sampleRate = 48000; this.destination = {}; }
@@ -43,7 +44,13 @@ class FakeAudioContext {
     return { length, sampleRate: rate, getChannelData: () => data };
   }
   createBufferSource() {
-    return { playbackRate: { value: 1 }, connect() {}, start() { soundsPlayed++; soundSamples = this.buffer.getChannelData(0); } };
+    return {
+      playbackRate: { value: 1 }, connect() {},
+      start() {
+        const data = this.buffer.getChannelData(0);
+        if (data.length > 2000) { soundsPlayed++; soundSamples = data; } else { clicksPlayed++; }
+      },
+    };
   }
 }
 globalThis.window = { devicePixelRatio: 3, addEventListener: on('window'), AudioContext: FakeAudioContext };
@@ -148,4 +155,6 @@ expectText('refresh button', 'Refresh');
 tap(W / 2, H * 0.55 + 74 + 29);
 if (!reloadedTo || !reloadedTo.startsWith('/magicBlood/?fresh=')) throw new Error(`Refresh did not reload: ${reloadedTo}`);
 console.log(`ok  Refresh reloads ${reloadedTo}`);
+if (clicksPlayed < 6) throw new Error(`expected a click for each button press, heard ${clicksPlayed}`);
+console.log(`ok  ${clicksPlayed} button clicks`);
 console.log('all headless checks passed');

@@ -239,7 +239,7 @@ test "a vertical stroke pops vertical lines and not horizontal ones" {
     assert g.circles[0].glyph == GLYPH_HLINE
 }
 
-test "all three symbols fall" {
+test "all four symbols fall" {
     let g = Game.new(390.0, 844.0, 11)
     for _ in 0..60 {
         spawn(mut g)
@@ -247,8 +247,9 @@ test "all three symbols fall" {
     let h = g.circles.filter { c => c.glyph == GLYPH_HLINE }.len()
     let v = g.circles.filter { c => c.glyph == GLYPH_VLINE }.len()
     let w = g.circles.filter { c => c.glyph == GLYPH_V }.len()
-    assert h > 5 && v > 5 && w > 5
-    assert h + v + w == 60
+    let k = g.circles.filter { c => c.glyph == GLYPH_CARET }.len()
+    assert h > 4 && v > 4 && w > 4 && k > 4
+    assert h + v + w + k == 60
 }
 
 test "Refresh on the main menu asks the page to reload" {
@@ -260,7 +261,8 @@ test "Refresh on the main menu asks the page to reload" {
     assert g.reload_requested
     assert g.screen == SCREEN_MENU
     let n = render(mut buf, g)
-    assert n == before + 4
+    // One click (3 words) and the reload (1 word).
+    assert n == before + 16
     assert buf[n - 4] == 9
 }
 
@@ -304,4 +306,119 @@ test "each pop in a chain is a semitone higher, and a new stroke starts over" {
     step(mut g, 0.05)
     assert g.pop_pitches.len() == 1
     assert g.pop_pitches[0] == 1.0
+}
+
+test "Debug opens from the main menu and the pause screen and goes back" {
+    let g = Game.new(390.0, 844.0, 7)
+    tap(mut g, center(debug_button_rect(g, menu_buttons_top(g) + 2.0 * 74.0)))
+    assert g.screen == SCREEN_DEBUG
+    tap(mut g, center(back_rect(g)))
+    assert g.screen == SCREEN_MENU
+    start_run(mut g)
+    tap(mut g, center(pause_rect(g)))
+    tap(mut g, center(debug_button_rect(g, pause_buttons_top(g) + 3.0 * 74.0)))
+    assert g.screen == SCREEN_DEBUG
+    tap(mut g, center(back_rect(g)))
+    assert g.screen == SCREEN_PAUSED
+}
+
+test "debug buttons change the values within their limits" {
+    let g = Game.new(390.0, 844.0, 7)
+    press_button(mut g, BUTTON_DEBUG)
+    tap(mut g, center(raise_rect(g, ROW_SPAWN_INTERVAL)))
+    assert row_text(g, ROW_SPAWN_INTERVAL) == "1.6 s"
+    tap(mut g, center(lower_rect(g, ROW_RAMP_MULTIPLIER)))
+    assert row_text(g, ROW_RAMP_MULTIPLIER) == "0.99"
+    tap(mut g, center(raise_rect(g, ROW_RAMP_EVERY)))
+    assert row_text(g, ROW_RAMP_EVERY) == "11 s"
+    tap(mut g, center(lower_rect(g, ROW_FALL_TIME)))
+    assert row_text(g, ROW_FALL_TIME) == "6.5 s"
+    for _ in 0..200 { nudge(mut g, ROW_SPAWN_INTERVAL, false) }
+    assert row_text(g, ROW_SPAWN_INTERVAL) == "0.1 s"
+    for _ in 0..200 { nudge(mut g, ROW_FALL_TIME, true) }
+    assert row_text(g, ROW_FALL_TIME) == "30.0 s"
+}
+
+test "Fall Time sets how long the drop takes" {
+    let g = Game.new(390.0, 844.0, 7)
+    for _ in 0..6 { nudge(mut g, ROW_FALL_TIME, true) }
+    start_run(mut g)
+    let frames = loop (n: u64 = 0) {
+        if g.screen == SCREEN_OVER || n > 100000 { break n }
+        step(mut g, 0.01)
+        continue(n + 1)
+    }
+    assert frames >= 990 && frames <= 1010
+}
+
+test "the ramp multiplies the spawn interval every so often" {
+    let g = Game.new(390.0, 844.0, 7)
+    g.ramp_multiplier = 0.5
+    g.ramp_every = 1.0
+    start_run(mut g)
+    assert g.current_interval == SPAWN_SECONDS
+    for _ in 0..21 { step(mut g, 0.05) }
+    assert g.current_interval == SPAWN_SECONDS * 0.5
+    for _ in 0..200 { step(mut g, 0.05) }
+    assert g.current_interval >= MIN_INTERVAL
+    start_run(mut g)
+    assert g.current_interval == SPAWN_SECONDS
+}
+
+test "with no ramp the spawn interval stays put" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    for _ in 0..400 { step(mut g, 0.05) }
+    assert g.current_interval == SPAWN_SECONDS
+}
+
+test "every button press asks for a click" {
+    let g = Game.new(390.0, 844.0, 7)
+    tap(mut g, center(button_rect(g, menu_buttons_top(g), 0)))
+    assert g.clicks_pending == 1
+    let buf: [u8; 8192] = [0u8; 8192]
+    let _ = render(mut buf, g)
+    assert buf[8] == 8
+    assert buf[12] == 2
+    // A tap that misses every button is silent.
+    g.clicks_pending = 0
+    tap(mut g, Pt { x: 200.0, y: 400.0 })
+    assert g.clicks_pending == 0
+}
+
+test "the click is shorter and quieter than the pop" {
+    let pop: [f32; 8000] = [0.0; 8000]
+    let click: [f32; 8000] = [0.0; 8000]
+    let np = synth(SOUND_POP, 48000.0, mut pop)
+    let nc = synth(SOUND_CLICK, 48000.0, mut click)
+    assert nc < np
+    let peak_pop: f32 = 0.0
+    let peak_click: f32 = 0.0
+    for i in 0..np { peak_pop = std.f32.max(peak_pop, std.f32.abs(pop[i])) }
+    for i in 0..nc { peak_click = std.f32.max(peak_click, std.f32.abs(click[i])) }
+    assert peak_click < peak_pop
+    assert peak_click > 0.05
+}
+
+test "a peaked stroke pops upside-down Vs and not Vs" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.spawn_timer = 100.0
+    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_V })
+    g.circles.push(Circle { x: 0.7, y: 0.4, glyph: GLYPH_CARET })
+    pointer_down(mut g, Pt { x: 80.0, y: 600.0 })
+    for i in 1..11 {
+        let t = i.to_f32() / 10.0
+        pointer_move(mut g, Pt { x: 80.0 + 100.0 * t, y: 600.0 - 150.0 * t })
+    }
+    for i in 1..11 {
+        let t = i.to_f32() / 10.0
+        pointer_move(mut g, Pt { x: 180.0 + 100.0 * t, y: 450.0 + 150.0 * t })
+    }
+    pointer_up(mut g, Pt { x: 280.0, y: 600.0 })
+    assert g.fade_color == COLOR_CARET_CIRCLE
+    for _ in 0..5 { step(mut g, 0.02) }
+    assert g.score == 1
+    assert g.circles.len() == 1
+    assert g.circles[0].glyph == GLYPH_V
 }

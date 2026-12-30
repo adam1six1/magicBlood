@@ -155,7 +155,8 @@ function soundBuffer(e, id) {
 }
 
 function playSounds(e) {
-  if (!audio || audio.state !== 'running') return;
+  // A context still waking up (the first tap) queues the sound and plays it once it's running.
+  if (!audio) return;
   for (const [id, pitch] of sounds) {
     const buffer = soundBuffer(e, id);
     if (!buffer) continue;

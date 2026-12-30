@@ -44,9 +44,16 @@ test "a V drawn right to left" {
     assert read_stroke(v) == GLYPH_V
 }
 
-test "an upside-down V is nothing" {
-    let v = join(line_from(Pt { x: 50.0, y: 200.0 }, Pt { x: 100.0, y: 100.0 }, 10), line_from(Pt { x: 100.0, y: 100.0 }, Pt { x: 150.0, y: 200.0 }, 10))
-    assert read_stroke(v) == GLYPH_NONE
+test "an upside-down V drawn either way" {
+    let a = join(line_from(Pt { x: 50.0, y: 200.0 }, Pt { x: 100.0, y: 100.0 }, 10), line_from(Pt { x: 100.0, y: 100.0 }, Pt { x: 150.0, y: 200.0 }, 10))
+    assert read_stroke(a) == GLYPH_CARET
+    let b = join(line_from(Pt { x: 155.0, y: 210.0 }, Pt { x: 98.0, y: 95.0 }, 10), line_from(Pt { x: 98.0, y: 95.0 }, Pt { x: 45.0, y: 205.0 }, 10))
+    assert read_stroke(b) == GLYPH_CARET
+}
+
+test "a lopsided hook is neither V" {
+    let h = join(line_from(Pt { x: 50.0, y: 100.0 }, Pt { x: 100.0, y: 200.0 }, 10), line_from(Pt { x: 100.0, y: 200.0 }, Pt { x: 160.0, y: 230.0 }, 10))
+    assert read_stroke(h) == GLYPH_NONE
 }
 
 test "a tap is nothing" {

@@ -8,6 +8,8 @@ pub const GLYPH_NONE: u64 = 0
 pub const GLYPH_HLINE: u64 = 1
 pub const GLYPH_V: u64 = 2
 pub const GLYPH_VLINE: u64 = 3
+/// An upside-down V (^).
+pub const GLYPH_CARET: u64 = 4
 
 /// How far (in degrees) a line may tilt from flat or upright and still count.
 pub const LINE_TILT_DEGREES: f32 = 25.0
@@ -57,6 +59,7 @@ pub fn farthest(pts: [Pt], from: u64, to: u64) -> (u64, f32) {
 ///   Straight strokes at a steeper diagonal match neither.
 /// - **V:** two fairly straight arms meeting at one corner, the corner below both ends and the
 ///   ends on opposite sides of it. Either drawing direction works.
+/// - **Upside-down V (^):** the same, but the corner above both ends.
 pub fn read_stroke(pts: [Pt]) -> u64 {
     let n = pts.len()
     if n < 2 { return GLYPH_NONE }
@@ -78,13 +81,15 @@ pub fn read_stroke(pts: [Pt]) -> u64 {
     let arm_a = dist(first, corner)
     let arm_b = dist(corner, last)
     if arm_a < 0.2 * total || arm_b < 0.2 * total { return GLYPH_NONE }
-    // Both arms rise from the corner.
-    if corner.y - first.y < 0.45 * arm_a || corner.y - last.y < 0.45 * arm_b { return GLYPH_NONE }
+    // Both arms rise from the corner (V) or both fall from it (^).
+    let dip = corner.y - first.y >= 0.45 * arm_a && corner.y - last.y >= 0.45 * arm_b
+    let peak = first.y - corner.y >= 0.45 * arm_a && last.y - corner.y >= 0.45 * arm_b
+    if !dip && !peak { return GLYPH_NONE }
     // The ends sit on opposite sides of the corner.
     if (first.x - corner.x) * (last.x - corner.x) >= 0.0 { return GLYPH_NONE }
     // Each arm is roughly straight.
     let (_, bend_a) = farthest(pts, 0, k)
     let (_, bend_b) = farthest(pts, k, n - 1)
     if bend_a > 0.22 * arm_a || bend_b > 0.22 * arm_b { return GLYPH_NONE }
-    GLYPH_V
+    if dip { GLYPH_V } else { GLYPH_CARET }
 }
