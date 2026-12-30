@@ -11,6 +11,8 @@ pub const KIND_YELLOW: u64 = 1
 
 /// Yellow enemies appear this often (the rest are grey).
 pub const YELLOW_CHANCE: f32 = 0.15
+/// Yellow enemies want this many balloons, but an enemy never shows the same symbol twice, so
+/// they get at most one balloon per symbol in the game (4 today).
 pub const YELLOW_BALLOONS: u64 = 5
 pub const GREY_MAX_BALLOONS: u64 = 3
 
@@ -91,17 +93,15 @@ pub fn poppable(g: Game, b: Balloon) -> bool {
     !e.falling && balloon_center(e, b).y > 0.0
 }
 
-pub fn random_glyph(mut g: Game) -> u64 {
-    let pick = next_unit(mut g) * 4.0
-    if pick < 1.0 {
-        GLYPH_HLINE
-    } else if pick < 2.0 {
-        GLYPH_VLINE
-    } else if pick < 3.0 {
-        GLYPH_V
-    } else {
-        GLYPH_CARET
+/// `count` different symbols in random order (fewer if the game has fewer symbols).
+pub fn distinct_glyphs(mut g: Game, count: u64) -> Vec<u64> {
+    let pool = all_glyphs()
+    let picked: Vec<u64> = []
+    for _ in 0..std.num.min(count, pool.len()) {
+        let i = std.num.min((next_unit(mut g) * pool.len().to_f32()).to_u64(), pool.len() - 1)
+        picked.push(pool.swap_remove(i) ?? GLYPH_V)
     }
+    picked
 }
 
 /// Adds an enemy at `x` whose square sits just hidden above the ceiling, with these balloons.
@@ -119,14 +119,13 @@ pub fn spawn(mut g: Game) {
     let yellow = next_unit(mut g) < YELLOW_CHANCE
     let kind = if yellow { KIND_YELLOW } else { KIND_GREY }
     let count = if yellow {
-        YELLOW_BALLOONS
+        std.num.min(YELLOW_BALLOONS, all_glyphs().len())
     } else {
         std.num.min((next_unit(mut g) * GREY_MAX_BALLOONS.to_f32()).to_u64() + 1, GREY_MAX_BALLOONS)
     }
     let left = half_width(count) + 0.02
     let x = left + next_unit(mut g) * std.f32.max(1.0 - 2.0 * left, 0.0)
-    let glyphs: Vec<u64> = []
-    for _ in 0..count { glyphs.push(random_glyph(mut g)) }
+    let glyphs = distinct_glyphs(mut g, count)
     let _ = add_enemy(mut g, kind, x, glyphs.view_of())
 }
 

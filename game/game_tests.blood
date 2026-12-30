@@ -149,7 +149,7 @@ test "balloons above the ceiling can't be popped, and new enemies start hidden" 
     assert balloons_left(g, id) == 1
 }
 
-test "grey enemies have 1 to 3 balloons, yellow have 5, and yellow is rarer" {
+test "grey enemies have 1 to 3 balloons, yellow one per symbol, and yellow is rarer" {
     let g = Game.new(390.0, 844.0, 11)
     for _ in 0..400 { spawn(mut g) }
     let grey: u64 = 0
@@ -157,7 +157,9 @@ test "grey enemies have 1 to 3 balloons, yellow have 5, and yellow is rarer" {
     for e in g.enemies {
         if e.kind == KIND_YELLOW {
             yellow += 1
-            assert e.balloons == 5
+            // Yellow asks for 5 but there are only 4 symbols, and none may repeat.
+            assert YELLOW_BALLOONS == 5
+            assert e.balloons == all_glyphs().len()
         } else {
             grey += 1
             assert e.balloons >= 1 && e.balloons <= 3
@@ -462,4 +464,25 @@ test "with no ramp the spawn interval stays put" {
     start_run(mut g)
     for _ in 0..100 { step(mut g, 0.05) }
     assert g.current_interval == SPAWN_SECONDS
+}
+
+test "no enemy has two balloons with the same symbol" {
+    let g = Game.new(390.0, 844.0, 23)
+    for _ in 0..500 { spawn(mut g) }
+    for e in g.enemies {
+        let seen: Vec<u64> = []
+        for b in g.balloons {
+            if b.enemy == e.id {
+                assert !seen.contains(b.glyph)
+                seen.push(b.glyph)
+            }
+        }
+        assert seen.len() == e.balloons
+    }
+}
+
+test "distinct symbols never ask for more than the game has" {
+    let g = Game.new(390.0, 844.0, 5)
+    assert distinct_glyphs(mut g, 5).len() == 4
+    assert distinct_glyphs(mut g, 2).len() == 2
 }

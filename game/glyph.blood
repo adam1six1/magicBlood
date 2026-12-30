@@ -11,6 +11,11 @@ pub const GLYPH_VLINE: u64 = 3
 /// An upside-down V (^).
 pub const GLYPH_CARET: u64 = 4
 
+/// Every symbol a balloon can show. Add new symbols here.
+pub fn all_glyphs() -> Vec<u64> {
+    [GLYPH_HLINE, GLYPH_VLINE, GLYPH_V, GLYPH_CARET]
+}
+
 /// How far (in degrees) a line may tilt from flat or upright and still count.
 pub const LINE_TILT_DEGREES: f32 = 25.0
 
