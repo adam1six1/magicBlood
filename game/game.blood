@@ -22,7 +22,7 @@ pub const FIELD_RATIO: f32 = 1.5
 pub const HUD_TOP: f32 = 72.0
 pub const MARGIN_BOTTOM: f32 = 40.0
 /// The meter's full value.
-pub const METER_MAX: u64 = 20
+pub const METER_MAX: u64 = 50
 pub const MARGIN_SIDE: f32 = 12.0
 /// Seconds between new enemies.
 pub const SPAWN_SECONDS: f32 = 1.5
@@ -339,13 +339,11 @@ pub fn chain_pitch(n: u64) -> f32 {
     std.f32.exp2(n.to_f32() * CHAIN_PITCH_SEMITONES / 12.0)
 }
 
-/// What killing `n` enemies with one stroke adds to the meter: 2 give 1, 3 give 2, 4 give 4,
-/// doubling each time (2^(n-2)). A single kill adds nothing.
+/// What killing `n` enemies with one stroke adds to the meter: `n` squared (1 gives 1, 2 give 4,
+/// 3 give 9, 4 give 16).
 pub fn meter_gain(n: u64) -> u64 {
-    if n < 2 { return 0 }
-    let gain: u64 = 1
-    for _ in 0..std.num.min(n - 2, 10) { gain = gain * 2 }
-    gain
+    let m = std.num.min(n, 100)
+    m * m
 }
 
 /// Adds to the meter, keeping it at most `METER_MAX` (the rest is lost).

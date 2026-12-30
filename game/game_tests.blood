@@ -183,28 +183,31 @@ test "the meter counts enemies killed by one stroke" {
     let v: [u64; 1] = [GLYPH_V]
     let two: [u64; 2] = [GLYPH_V, GLYPH_V]
     let mixed: [u64; 2] = [GLYPH_V, GLYPH_HLINE]
-    // Two enemies killed, one only damaged: 2 kills add 1.
+    // Two enemies killed, one only damaged: 2 kills add 4.
     let _ = place(mut g, KIND_GREY, 0.2, 0.6, v)
     let _ = place(mut g, KIND_GREY, 0.5, 0.6, two)
     let _ = place(mut g, KIND_GREY, 0.8, 0.6, mixed)
     pop_all(mut g, GLYPH_V)
-    assert g.meter == 1
+    assert g.meter == 4
     run_for(mut g, 0.5)
-    // Finishing the damaged one alone adds nothing.
+    // Finishing the damaged one alone adds 1.
     pop_all(mut g, GLYPH_HLINE)
-    assert g.meter == 1
+    assert g.meter == 5
 }
 
-test "the meter gain doubles with each extra kill, capped at 20" {
-    assert meter_gain(1) == 0
-    assert meter_gain(2) == 1
-    assert meter_gain(3) == 2
-    assert meter_gain(4) == 4
-    assert meter_gain(5) == 8
+test "the meter gain is the kills squared, capped at 50" {
+    assert meter_gain(0) == 0
+    assert meter_gain(1) == 1
+    assert meter_gain(2) == 4
+    assert meter_gain(3) == 9
+    assert meter_gain(4) == 16
     let g = quiet_run()
-    fill_meter(mut g, 16)
-    fill_meter(mut g, 8)
-    assert g.meter == METER_MAX
+    fill_meter(mut g, meter_gain(4))
+    fill_meter(mut g, meter_gain(4))
+    assert g.meter == 32
+    fill_meter(mut g, meter_gain(5))
+    assert g.meter == 50
+    assert METER_MAX == 50
     start_run(mut g)
     assert g.meter == 0
 }
