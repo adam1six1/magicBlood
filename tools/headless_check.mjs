@@ -49,6 +49,7 @@ globalThis.document = {
 };
 let soundsPlayed = 0;   // pops
 let clicksPlayed = 0;
+let thudsPlayed = 0;
 let soundSamples = null;
 class FakeAudioContext {
   constructor() { this.state = 'suspended'; this.sampleRate = 48000; this.destination = {}; }
@@ -62,11 +63,18 @@ class FakeAudioContext {
       playbackRate: { value: 1 }, connect() {},
       start() {
         const data = this.buffer.getChannelData(0);
-        if (data.length > 2000) { soundsPlayed++; soundSamples = data; } else { clicksPlayed++; }
+        if (data.length < 2000) clicksPlayed++;
+        else if (data.length < 6000) { soundsPlayed++; soundSamples = data; }
+        else thudsPlayed++;
       },
     };
   }
 }
+Math.random = () => 0.37; // the page seeds the game from this; keep runs the same
+const storage = new Map();
+globalThis.localStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) };
+let clipboardText = null;
+Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async (t) => { clipboardText = t; } } }, configurable: true });
 globalThis.window = { devicePixelRatio: 3, addEventListener: on('window'), AudioContext: FakeAudioContext };
 let frames = [];
 globalThis.requestAnimationFrame = (fn) => { frames.push(fn); };
@@ -138,38 +146,44 @@ const discs = () => {
   for (let i = calls.length - 1; i >= 0 && calls[i][0] !== 'fillRect'; i--) if (calls[i][0] === 'arc') n++;
   return n;
 };
-console.log(`ok  playing, circles on screen: ${discs()}`);
+console.log(`ok  playing, shapes on screen: ${discs()}`);
+runFrames(2);
+// Draw all four symbols; at least one balloon should pop.
 draw(lerp([40, 700], [350, 705], 20));
+draw(lerp([200, 300], [205, 600], 20));
 draw([...lerp([60, 500], [195, 650], 10), ...lerp([195, 650], [330, 500], 10).slice(1)]);
-expectText('score after a line and a V', String(lastFrameTexts().find((t) => /^\d+$/.test(t))));
-const score = Number(lastFrameTexts().find((t) => /^\d+$/.test(t)));
-if (!(score >= 1)) throw new Error(`expected at least one pop, score is ${score}`);
-console.log(`ok  popped ${score}`);
-runFrames(1);
-const settled = Number(lastFrameTexts().find((t) => /^\d+$/.test(t)));
-if (soundsPlayed !== settled) throw new Error(`expected one pop sound per pop: ${soundsPlayed} sounds, score ${settled}`);
+draw([...lerp([60, 650], [195, 500], 10), ...lerp([195, 500], [330, 650], 10).slice(1)]);
+runFrames(3);
+if (soundsPlayed < 1) throw new Error('no balloon popped after drawing all four symbols');
 const peak = soundSamples.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
 if (!(soundSamples.length > 4000 && peak > 0.1 && peak <= 1)) throw new Error(`pop sound looks wrong: ${soundSamples.length} samples, peak ${peak}`);
-console.log(`ok  ${soundsPlayed} pop sounds, ${soundSamples.length} samples each, peak ${peak.toFixed(2)}`);
+const score = Number(lastFrameTexts().find((t) => /^\d+$/.test(t)));
+console.log(`ok  ${soundsPlayed} pops, ${thudsPlayed} landing thuds, score ${score}`);
 const lines = calls.filter((c) => c[0] === 'moveTo').length;
 if (!lines) throw new Error('no ceiling or floor lines drawn');
 
 // Debug: the button beside pause opens the menu with four typed fields.
 tap(276, 36);
-expectText('debug menu', 'Fall Time');
-if (inputs.length !== 4 || inputs.some((i) => i.style.display !== 'block')) throw new Error(`expected 4 shown fields, got ${inputs.length}`);
+expectText('debug menu', 'Grey Fall Time');
+if (inputs.length !== 5 || inputs.some((i) => i.style.display !== 'block')) throw new Error(`expected 5 shown fields, got ${inputs.length}`);
 console.log(`ok  debug fields: ${inputs.map((i) => i.value).join(', ')}`);
-const fall = inputs[3];
+const fall = inputs[3]; // Grey Fall Time
 document.activeElement = fall; fall.value = '12.5'; fall.blur();
 runFrames(0.05);
 if (fall.value !== '12.5') throw new Error(`typed Fall Time did not stick: ${fall.value}`);
 document.activeElement = fall; fall.value = 'oops'; fall.blur();
 runFrames(0.05);
 if (fall.value !== '12.5') throw new Error(`bad text should keep the old value, field shows ${fall.value}`);
-document.activeElement = fall; fall.value = '7'; fall.blur();
+document.activeElement = fall; fall.value = '7.5'; fall.blur();
 runFrames(0.05);
 console.log('ok  typing a value applies it and bad text is ignored');
-tap(W / 2, 516);
+if (!(storage.get('magicblood.debug') || '').includes('Grey Fall Time: 7.5')) throw new Error(`settings not saved: ${storage.get('magicblood.debug')}`);
+console.log('ok  debug values saved on the device');
+tap(W / 2, 478);
+if (!clipboardText || !clipboardText.includes('Grey Fall Time: 7.5')) throw new Error(`Copy did not copy: ${clipboardText}`);
+console.log(`ok  Copy copied ${JSON.stringify(clipboardText)}`);
+expectText('copy feedback', 'Copied');
+tap(W / 2, 552);
 if (inputs.some((i) => i.style.display !== 'none')) throw new Error('debug fields still showing after Back');
 console.log('ok  Back closes the debug menu');
 
@@ -190,6 +204,8 @@ expectText('quit to menu', 'Play');
 expectText('build label', 'Build dev');
 expectText('refresh button', 'Refresh');
 tap(W / 2, H * 0.55 + 74 + 29);
+if (!(storage.get('magicblood.debug') || '').includes('Grey Fall Time: 7\n')) throw new Error(`Refresh did not reset saved values: ${storage.get('magicblood.debug')}`);
+console.log('ok  Refresh reset the saved debug values');
 if (!reloadedTo || !reloadedTo.startsWith('/magicBlood/?fresh=')) throw new Error(`Refresh did not reload: ${reloadedTo}`);
 console.log(`ok  Refresh reloads ${reloadedTo}`);
 if (clicksPlayed < 6) throw new Error(`expected a click for each button press, heard ${clicksPlayed}`);

@@ -1,12 +1,14 @@
-/// The debug menu: four tuning values, each with − and + buttons, applied right away. Opened from
-/// the main menu or the pause screen. Values live in `Game` and reset when the page reloads.
+/// The debug menu: tuning values typed into number fields, applied right away. Opened from the
+/// Debug button beside the pause button. The page saves the values on the device (as the text
+/// `settings_text` makes) and hands them back on the next visit; Refresh resets them.
 namespace magicblood
 
-pub const DEBUG_ROWS: u64 = 4
+pub const DEBUG_ROWS: u64 = 5
 pub const ROW_SPAWN_INTERVAL: u64 = 0
 pub const ROW_RAMP_MULTIPLIER: u64 = 1
 pub const ROW_RAMP_EVERY: u64 = 2
-pub const ROW_FALL_TIME: u64 = 3
+pub const ROW_GREY_FALL: u64 = 3
+pub const ROW_YELLOW_FALL: u64 = 4
 
 /// Ramp steps never bring the spawn interval below this many seconds.
 pub const MIN_INTERVAL: f32 = 0.1
@@ -18,8 +20,10 @@ pub fn row_name(row: u64) -> str {
         "Ramp Multiplier"
     } else if row == ROW_RAMP_EVERY {
         "Ramp Every"
+    } else if row == ROW_GREY_FALL {
+        "Grey Fall Time"
     } else {
-        "Fall Time"
+        "Yellow Fall Time"
     }
 }
 
@@ -45,8 +49,10 @@ pub fn row_value(g: Game, row: u64) -> f32 {
         g.ramp_multiplier
     } else if row == ROW_RAMP_EVERY {
         g.ramp_every
+    } else if row == ROW_GREY_FALL {
+        g.grey_fall_time
     } else {
-        g.fall_time
+        g.yellow_fall_time
     }
 }
 
@@ -62,8 +68,49 @@ pub fn set_row(mut g: Game, row: u64, v: f32) {
         g.ramp_multiplier = next
     } else if row == ROW_RAMP_EVERY {
         g.ramp_every = next
+    } else if row == ROW_GREY_FALL {
+        g.grey_fall_time = next
     } else {
-        g.fall_time = next
+        g.yellow_fall_time = next
+    }
+    g.settings_dirty = true
+}
+
+/// Every debug value back to its default.
+pub fn reset_settings(mut g: Game) {
+    g.spawn_interval = SPAWN_SECONDS
+    g.current_interval = SPAWN_SECONDS
+    g.ramp_multiplier = 1.0
+    g.ramp_every = 10.0
+    g.grey_fall_time = GREY_FALL_SECONDS
+    g.yellow_fall_time = YELLOW_FALL_SECONDS
+    g.settings_dirty = true
+}
+
+/// All debug values as text, one "Name: value" line each. Copy puts this on the clipboard, and
+/// the page saves it on the device.
+pub fn settings_text(g: Game) -> str {
+    let s = ""
+    for row in 0..DEBUG_ROWS {
+        s.push(row_name(row))
+        s.push(": ")
+        s.push(row_text(g, row))
+        s.push("\n")
+    }
+    s
+}
+
+/// Reads text in the `settings_text` form and applies every line it recognizes. Anything else
+/// is ignored.
+pub fn load_settings(mut g: Game, text: str) {
+    for line in text.lines() {
+        let colon = line.find(":") ?? std.u64.MAX
+        if colon == std.u64.MAX { continue }
+        let name = line[0..colon].trim()
+        let value = line[(colon + 1)..line.len()].clone()
+        for row in 0..DEBUG_ROWS {
+            if row_name(row) == name { type_row(mut g, row, value) }
+        }
     }
 }
 
@@ -119,22 +166,27 @@ pub fn debug_button_rect(g: Game) -> Rect {
     Rect { x: p.x - 92.0, y: p.y + 8.0, w: 84.0, h: 40.0 }
 }
 
-pub fn debug_rows_top(g: Game) -> f32 { std.f32.max(g.h * 0.16, 96.0) }
+pub fn debug_rows_top(g: Game) -> f32 { std.f32.max(g.h * 0.12, 84.0) }
 
 pub fn debug_row_top(g: Game, row: u64) -> f32 {
-    debug_rows_top(g) + row.to_f32() * 84.0
+    debug_rows_top(g) + row.to_f32() * 68.0
 }
 
 /// Where `row`'s number field sits. The page puts a real text field there.
 pub fn field_rect(g: Game, row: u64) -> Rect {
-    Rect { x: g.w - 20.0 - 120.0, y: debug_row_top(g, row) + 6.0, w: 120.0, h: 48.0 }
+    Rect { x: g.w - 20.0 - 110.0, y: debug_row_top(g, row) + 4.0, w: 110.0, h: 48.0 }
+}
+
+pub fn copy_rect(g: Game) -> Rect {
+    button_rect(g, debug_row_top(g, DEBUG_ROWS) + 8.0, 0)
 }
 
 pub fn back_rect(g: Game) -> Rect {
-    button_rect(g, debug_row_top(g, DEBUG_ROWS) + 16.0, 0)
+    button_rect(g, debug_row_top(g, DEBUG_ROWS) + 8.0, 1)
 }
 
 pub fn debug_button_at(g: Game, p: Pt) -> u64 {
+    if copy_rect(g).contains(p) { return BUTTON_COPY }
     if back_rect(g).contains(p) { return BUTTON_BACK }
     BUTTON_NONE
 }
@@ -144,10 +196,11 @@ pub fn draw_debug(mut out: [u8], mut pen: Pen, g: Game) {
     text(mut out, mut pen, mid, debug_rows_top(g) - 44.0, 30.0, COLOR_TEXT, ALIGN_CENTER, "Debug")
     for row in 0..DEBUG_ROWS {
         let top = debug_row_top(g, row)
-        text(mut out, mut pen, 20.0, top + 20.0, 18.0, COLOR_TEXT, ALIGN_LEFT, row_name(row))
-        text(mut out, mut pen, 20.0, top + 42.0, 14.0, COLOR_DIM, ALIGN_LEFT, row_spec(row).unit)
+        text(mut out, mut pen, 20.0, top + 18.0, 18.0, COLOR_TEXT, ALIGN_LEFT, row_name(row))
+        text(mut out, mut pen, 20.0, top + 40.0, 14.0, COLOR_DIM, ALIGN_LEFT, row_spec(row).unit)
         number_field(mut out, mut pen, row, field_rect(g, row), row_text(g, row))
     }
+    draw_button(mut out, mut pen, copy_rect(g), if g.copied_timer > 0.0 { "Copied" } else { "Copy" })
     draw_button(mut out, mut pen, back_rect(g), "Back")
 }
 

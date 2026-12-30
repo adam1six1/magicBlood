@@ -53,6 +53,30 @@ pub fn mb_type(handle: u64, row: u32, text: [u8]) {
     let _ = std.hot.try_with_box_mut(handle) { mut g: Game => type_row(mut g, row.to_u64(), typed) }
 }
 
+/// Debug values the page saved on an earlier visit (the text `settings_text` makes).
+@export("mb_load_settings")
+pub fn mb_load_settings(handle: u64, text: [u8]) {
+    let saved = std.text.from_utf8_slice(text) ?? ""
+    let _ = std.hot.try_with_box_mut(handle) { mut g: Game =>
+        load_settings(mut g, saved)
+        g.settings_dirty = false
+    }
+}
+
+/// Text waiting to go on the clipboard: writes it into `out`, clears it and returns its length
+/// (0 when there's nothing). The page asks right after a tap, while the browser still counts it
+/// as the player's own action.
+@export("mb_take_clipboard")
+pub fn mb_take_clipboard(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
+    let len = g.clipboard.len()
+    let n = if len <= out.len() { len } else { 0 }
+    for i in 0..n { out[i] = g.clipboard.byte(i) }
+    g.clipboard = ""
+    let _ = std.hot.try_box_put(handle, move g)
+    n.to_u32()
+}
+
 @export("mb_hidden")
 pub fn mb_hidden(handle: u64) {
     let _ = std.hot.try_with_box_mut(handle) { mut g: Game => auto_pause(mut g) }
@@ -66,6 +90,7 @@ pub fn mb_frame(handle: u64, dt: f32, mut out: [u8]) -> u32 {
     step(mut g, dt)
     let used = render(mut out, g)
     g.clicks_pending = 0
+    g.settings_dirty = false
     let _ = std.hot.try_box_put(handle, move g)
     used.to_u32()
 }
@@ -93,7 +118,9 @@ pub fn root(flag: u32) -> u32 {
         let label: [u8; 1] = [0x61u8]
         mb_set_build(h, label)
         mb_type(h, 0, label)
+        mb_load_settings(h, label)
         let buf: [u8; 4] = [0u8, 0u8, 0u8, 0u8]
+        let _ = mb_take_clipboard(h, mut buf)
         let _ = mb_frame(h, 0.016, mut buf)
         let samples: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
         let _ = mb_sound_len(1, 48000.0)

@@ -4,9 +4,12 @@ namespace magicblood
 
 pub const SOUND_POP: u64 = 1
 pub const SOUND_CLICK: u64 = 2
+pub const SOUND_THUD: u64 = 3
 
 /// Seconds the pop lasts.
 pub const POP_SOUND_SECONDS: f32 = 0.09
+/// Seconds the landing thud lasts.
+pub const THUD_SOUND_SECONDS: f32 = 0.18
 /// Seconds the button click lasts.
 pub const CLICK_SOUND_SECONDS: f32 = 0.025
 
@@ -15,6 +18,7 @@ pub fn sound_len(id: u64, rate: f32) -> u64 {
     if rate < 8000.0 || rate > 384000.0 { return 0 }
     if id == SOUND_POP { return (POP_SOUND_SECONDS * rate).to_u64() + 1 }
     if id == SOUND_CLICK { return (CLICK_SOUND_SECONDS * rate).to_u64() + 1 }
+    if id == SOUND_THUD { return (THUD_SOUND_SECONDS * rate).to_u64() + 1 }
     0
 }
 
@@ -22,6 +26,7 @@ pub fn sound_len(id: u64, rate: f32) -> u64 {
 pub fn synth(id: u64, rate: f32, mut out: [f32]) -> u64 {
     if id == SOUND_POP { return synth_pop(rate, mut out) }
     if id == SOUND_CLICK { return synth_click(rate, mut out) }
+    if id == SOUND_THUD { return synth_thud(rate, mut out) }
     0
 }
 
@@ -59,6 +64,31 @@ pub fn synth_pop(rate: f32, mut out: [f32]) -> u64 {
         let white = (noise >> 8).to_f32() / 8388608.0 - 1.0
         let click = white * 0.25 * std.f32.exp(-t * 900.0)
         out[i] = std.f32.clamp((body + click) * 0.6, -1.0, 1.0)
+    }
+    n
+}
+
+/// A dull thud for a dead enemy hitting the floor: a low tone sliding down, with a soft burst
+/// of noise at the start.
+@overflow(wrap)
+pub fn synth_thud(rate: f32, mut out: [f32]) -> u64 {
+    let n = std.num.min(sound_len(SOUND_THUD, rate), out.len())
+    let phase: f32 = 0.0
+    let noise: u32 = 0x3579bdf
+    let low: f32 = 0.0
+    for i in 0..n {
+        let t = i.to_f32() / rate
+        let freq = 55.0 + 85.0 * std.f32.exp(-t * 30.0)
+        phase += std.f32.TAU * freq / rate
+        if phase > std.f32.TAU { phase -= std.f32.TAU }
+        let attack = 1.0 - std.f32.exp(-t * 1500.0)
+        let body = std.f32.sin(phase) * attack * std.f32.exp(-t * 22.0)
+        noise = noise * 1664525 + 1013904223
+        let white = (noise >> 8).to_f32() / 8388608.0 - 1.0
+        // A simple low-pass keeps the noise soft.
+        low += (white - low) * 0.08
+        let burst = low * 1.5 * std.f32.exp(-t * 60.0)
+        out[i] = std.f32.clamp((body + burst) * 0.8, -1.0, 1.0)
     }
     n
 }

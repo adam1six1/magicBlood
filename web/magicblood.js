@@ -51,6 +51,9 @@ const decoder = new TextDecoder();
 const sounds = [];
 // Number fields the latest frame asked for: [row, x, y, w, h, text].
 const fieldOps = [];
+// Text the latest frame asked to save on the device, if any.
+let saveText = null;
+const SAVE_KEY = 'magicblood.debug';
 let reloadAsked = false;
 
 // Loads the page again from the server under a fresh address, so no cached page, script or
@@ -62,6 +65,7 @@ function reloadFresh() {
 function paint(memory, ptr, bytes) {
   sounds.length = 0;
   fieldOps.length = 0;
+  saveText = null;
   const q = new Int32Array(memory.buffer, ptr, bytes >> 2);
   const u8 = new Uint8Array(memory.buffer, ptr, bytes);
   const n = q.length;
@@ -124,6 +128,12 @@ function paint(memory, ptr, bytes) {
       case 9: // RELOAD
         reloadAsked = true;
         i += 1; break;
+      case 11: { // SAVE length bytes
+        const len = q[i + 1];
+        const start = (i + 2) * 4;
+        saveText = decoder.decode(u8.subarray(start, start + len));
+        i += 2 + ((len + 3) >> 2); break;
+      }
       case 10: { // FIELD row x y w h length bytes
         const len = q[i + 6];
         const start = (i + 7) * 4;
@@ -218,6 +228,51 @@ function playSounds(e) {
   }
 }
 
+function saveSettings() {
+  if (saveText === null) return;
+  try { localStorage.setItem(SAVE_KEY, saveText); } catch { /* private mode: not saved */ }
+}
+
+function loadSettings(e, game) {
+  let text = null;
+  try { text = localStorage.getItem(SAVE_KEY); } catch { /* private mode */ }
+  if (!text) return;
+  const bytes = new TextEncoder().encode(text);
+  const ptr = e.blood_alloc(bytes.length, 1) >>> 0;
+  if (!ptr) return;
+  new Uint8Array(e.memory.buffer, ptr, bytes.length).set(bytes);
+  e.mb_load_settings(game, ptr, bytes.length);
+  e.blood_free(ptr, bytes.length);
+}
+
+// Copies text Blood left for the clipboard. Called inside the tap's own handler, since browsers
+// only allow copying as part of a tap.
+const CLIP_CAPACITY = 4096;
+function copyPending(e, game) {
+  const ptr = e.blood_alloc(CLIP_CAPACITY, 1) >>> 0;
+  if (!ptr) return;
+  const n = e.mb_take_clipboard(game, ptr, CLIP_CAPACITY);
+  const text = n ? decoder.decode(new Uint8Array(e.memory.buffer, ptr, n).slice()) : '';
+  e.blood_free(ptr, CLIP_CAPACITY);
+  if (!text) return;
+  const fallback = () => {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); } catch { /* nothing more to try */ }
+    area.remove();
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
 async function main() {
   const { exports: e } = await load();
   if (e.__wasm_call_ctors) e.__wasm_call_ctors();
@@ -246,6 +301,7 @@ async function main() {
       e.blood_free(ptr, label.length);
     }
   }
+  loadSettings(e, game);
 
   window.addEventListener('resize', () => { fit(); e.mb_resize(game, width, height); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) e.mb_hidden(game); });
@@ -274,6 +330,7 @@ async function main() {
     active = null;
     if (kind === 2) unlockAudio();
     e.mb_pointer(game, kind, ...at(ev));
+    if (kind === 2) copyPending(e, game);
   };
   canvas.addEventListener('pointerup', end(2));
   canvas.addEventListener('pointercancel', end(3));
@@ -294,6 +351,7 @@ async function main() {
       const bytes = e.mb_frame(game, dt, out, CAPACITY);
       paint(e.memory, out, bytes);
       playSounds(e);
+      saveSettings();
       placeFields(e, game);
       if (reloadAsked) { reloadFresh(); return; }
     } catch (err) {

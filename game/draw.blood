@@ -16,6 +16,8 @@
 ///   9 RELOAD       reload the page from the server, skipping cached copies
 ///  10 FIELD        row x y w h byte_count bytes... (padded): a number field the player can type
 ///                  into, showing `bytes`; the page sends what they type back with `mb_type`
+///  11 SAVE         byte_count bytes... (padded): save this text on the device; the page hands it
+///                  back with `mb_load_settings` on the next visit
 namespace magicblood
 
 pub const OP_CLEAR: u64 = 1
@@ -28,6 +30,7 @@ pub const OP_BOX_OUTLINE: u64 = 7
 pub const OP_SOUND: u64 = 8
 pub const OP_RELOAD: u64 = 9
 pub const OP_FIELD: u64 = 10
+pub const OP_SAVE: u64 = 11
 
 pub const ALIGN_CENTER: u64 = 0
 pub const ALIGN_LEFT: u64 = 1
@@ -168,6 +171,21 @@ pub fn number_field(mut out: [u8], mut pen: Pen, row: u64, b: Rect, s: str) {
     q(mut out, mut pen, b.y)
     q(mut out, mut pen, b.w)
     q(mut out, mut pen, b.h)
+    word(mut out, mut pen, len)
+    for i in 0..len {
+        out[pen.n + i] = s.byte(i)
+    }
+    for i in 0..pad {
+        out[pen.n + len + i] = 0
+    }
+    pen.n = pen.n + len + pad
+}
+
+pub fn save(mut out: [u8], mut pen: Pen, s: str) {
+    let len = s.len()
+    let pad = (4 - len % 4) % 4
+    if !fits(out, mut pen, 2 + (len + pad) / 4) { return }
+    word(mut out, mut pen, OP_SAVE)
     word(mut out, mut pen, len)
     for i in 0..len {
         out[pen.n + i] = s.byte(i)

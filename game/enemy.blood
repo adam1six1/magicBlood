@@ -1,0 +1,256 @@
+/// Enemies: a square hanging from one or more balloons. Each balloon shows a symbol; a stroke
+/// pops every matching balloon. When a square has no balloons left it drops and dies on landing,
+/// from any height. A square that reaches the floor with a balloon still attached ends the run.
+///
+/// Positions are play-area units: the area is 1 wide and `FIELD_RATIO` tall, measured from its
+/// top-left corner (the ceiling).
+namespace magicblood
+
+pub const KIND_GREY: u64 = 0
+pub const KIND_YELLOW: u64 = 1
+
+/// Yellow enemies appear this often (the rest are grey).
+pub const YELLOW_CHANCE: f32 = 0.15
+pub const YELLOW_BALLOONS: u64 = 5
+pub const GREY_MAX_BALLOONS: u64 = 3
+
+/// The square's side.
+pub const SQUARE: f32 = 0.1
+pub const BALLOON_RADIUS: f32 = 0.055
+/// Gap between neighboring balloons.
+pub const BALLOON_GAP: f32 = 0.006
+/// From the square's top to the lowest point of the balloons.
+pub const STRING_LEN: f32 = 0.09
+/// How much higher the middle balloons ride than the outer ones.
+pub const BALLOON_ARC: f32 = 0.025
+/// How fast a dead square speeds up as it drops (play-area units per second per second).
+pub const GRAVITY: f32 = 4.0
+
+pub const COLOR_GREY_SQUARE: u64 = 0x8d93a8ff
+pub const COLOR_YELLOW_SQUARE: u64 = 0xf5d547ff
+pub const COLOR_STRING: u64 = 0x6b7088ff
+
+/// `y` is the square's center. A dead enemy (`falling`) drops at `vy`.
+@derive(Copy, Eq, Show)
+pub struct Enemy { id: u64, x: f32, y: f32, kind: u64, balloons: u64, falling: bool = false, vy: f32 = 0.0 }
+
+/// One balloon of enemy `enemy`, in position `slot` of its row. A matched balloon is `dying`
+/// and pops when `timer` runs out; `chain` is its place in that stroke's chain (for the pitch).
+@derive(Copy, Eq, Show)
+pub struct Balloon { enemy: u64, slot: u64, glyph: u64, dying: bool = false, timer: f32 = 0.0, chain: u64 = 0 }
+
+pub fn square_color(kind: u64) -> u64 {
+    if kind == KIND_YELLOW { COLOR_YELLOW_SQUARE } else { COLOR_GREY_SQUARE }
+}
+
+/// Seconds an enemy of `kind` takes from the ceiling to the floor (debug-menu values).
+pub fn fall_time(g: Game, kind: u64) -> f32 {
+    if kind == KIND_YELLOW { g.yellow_fall_time } else { g.grey_fall_time }
+}
+
+/// Play-area units per second: an enemy covers the play area's height in its Fall Time, from
+/// its square just hidden above the ceiling to its square touching the floor.
+pub fn fall_speed(g: Game, kind: u64) -> f32 {
+    FIELD_RATIO / fall_time(g, kind)
+}
+
+/// Where balloon `slot` of an enemy with `count` balloons sits, relative to the square's center.
+pub fn balloon_offset(slot: u64, count: u64) -> Pt {
+    let mid = (count.to_f32() - 1.0) * 0.5
+    let from_mid = slot.to_f32() - mid
+    let lift = if mid > 0.0 { BALLOON_ARC * (1.0 - std.f32.abs(from_mid) / mid) } else { 0.0 }
+    Pt {
+        x: from_mid * (2.0 * BALLOON_RADIUS + BALLOON_GAP),
+        y: -(SQUARE * 0.5 + STRING_LEN + BALLOON_RADIUS + lift),
+    }
+}
+
+pub fn balloon_center(e: Enemy, b: Balloon) -> Pt {
+    let o = balloon_offset(b.slot, e.balloons)
+    Pt { x: e.x + o.x, y: e.y + o.y }
+}
+
+/// Half the width an enemy takes up, balloons included.
+pub fn half_width(count: u64) -> f32 {
+    let mid = (count.to_f32() - 1.0) * 0.5
+    std.f32.max(SQUARE * 0.5, mid * (2.0 * BALLOON_RADIUS + BALLOON_GAP) + BALLOON_RADIUS)
+}
+
+pub fn find_enemy(g: Game, id: u64) -> Option<Enemy> {
+    for e in g.enemies {
+        if e.id == id { return .Some(e) }
+    }
+    .None
+}
+
+/// A balloon can be popped only once its center is below the ceiling, and while its enemy is
+/// still hanging.
+pub fn poppable(g: Game, b: Balloon) -> bool {
+    if b.dying { return false }
+    let .Some(e) = find_enemy(g, b.enemy) else { return false }
+    !e.falling && balloon_center(e, b).y > 0.0
+}
+
+pub fn random_glyph(mut g: Game) -> u64 {
+    let pick = next_unit(mut g) * 4.0
+    if pick < 1.0 {
+        GLYPH_HLINE
+    } else if pick < 2.0 {
+        GLYPH_VLINE
+    } else if pick < 3.0 {
+        GLYPH_V
+    } else {
+        GLYPH_CARET
+    }
+}
+
+/// Adds an enemy at `x` whose square sits just hidden above the ceiling, with these balloons.
+pub fn add_enemy(mut g: Game, kind: u64, x: f32, glyphs: [u64]) -> u64 {
+    let id = g.next_enemy_id
+    g.next_enemy_id += 1
+    g.enemies.push(Enemy { id: id, x: x, y: -SQUARE * 0.5 - 0.005, kind: kind, balloons: glyphs.len() })
+    for i in 0..glyphs.len() {
+        g.balloons.push(Balloon { enemy: id, slot: i, glyph: glyphs[i] })
+    }
+    id
+}
+
+pub fn spawn(mut g: Game) {
+    let yellow = next_unit(mut g) < YELLOW_CHANCE
+    let kind = if yellow { KIND_YELLOW } else { KIND_GREY }
+    let count = if yellow {
+        YELLOW_BALLOONS
+    } else {
+        std.num.min((next_unit(mut g) * GREY_MAX_BALLOONS.to_f32()).to_u64() + 1, GREY_MAX_BALLOONS)
+    }
+    let left = half_width(count) + 0.02
+    let x = left + next_unit(mut g) * std.f32.max(1.0 - 2.0 * left, 0.0)
+    let glyphs: Vec<u64> = []
+    for _ in 0..count { glyphs.push(random_glyph(mut g)) }
+    let _ = add_enemy(mut g, kind, x, glyphs.view_of())
+}
+
+/// Balloons still on enemy `id`, popping or not.
+pub fn balloons_left(g: Game, id: u64) -> u64 {
+    let n: u64 = 0
+    for b in g.balloons {
+        if b.enemy == id { n += 1 }
+    }
+    n
+}
+
+pub fn has_dying_balloon(g: Game, id: u64) -> bool {
+    for b in g.balloons {
+        if b.enemy == id && b.dying { return true }
+    }
+    false
+}
+
+/// Stops every poppable balloon showing `glyph` and lines them up to pop one at a time,
+/// `STAGGER_SECONDS` apart, lowest first. Enemies this stroke leaves with no balloons count as
+/// killed together, for the meter.
+pub fn pop_all(mut g: Game, glyph: u64) {
+    let n = g.balloons.len()
+    let heights: Vec<f32> = []
+    let hit: Vec<bool> = []
+    for i in 0..n {
+        let b = g.balloons[i]
+        let yes = b.glyph == glyph && poppable(g, b)
+        hit.push(yes)
+        let y = if yes {
+            let .Some(e) = find_enemy(g, b.enemy) else { return }
+            balloon_center(e, b).y
+        } else {
+            0.0
+        }
+        heights.push(y)
+    }
+    let ranks: Vec<u64> = []
+    for i in 0..n {
+        let rank: u64 = 0
+        if hit[i] {
+            for j in 0..n {
+                if j != i && hit[j] && (heights[j] > heights[i] || (heights[j] == heights[i] && j < i)) {
+                    rank += 1
+                }
+            }
+        }
+        ranks.push(rank)
+    }
+    let touched: Vec<u64> = []
+    let i: u64 = 0
+    for b in mut g.balloons {
+        if hit[i] {
+            b.dying = true
+            b.chain = ranks[i]
+            b.timer = ranks[i].to_f32() * STAGGER_SECONDS
+            if !touched.contains(b.enemy) { touched.push(b.enemy) }
+        }
+        i += 1
+    }
+    let kills: u64 = 0
+    for id in touched {
+        let all_going = loop (k: u64 = 0) {
+            if k >= g.balloons.len() { break true }
+            let b = g.balloons[k]
+            if b.enemy == id && !b.dying { break false }
+            continue(k + 1)
+        }
+        if all_going { kills += 1 }
+    }
+    fill_meter(mut g, meter_gain(kills))
+}
+
+/// Moves balloons and enemies on by `dt` seconds. Returns true when a square with a balloon
+/// still attached reached the floor (the run is over).
+pub fn step_enemies(mut g: Game, dt: f32) -> bool {
+    // Pop balloons whose turn has come.
+    let kept: Vec<Balloon> = []
+    for b in g.balloons {
+        if b.dying && b.timer - dt <= 0.0 {
+            if find_enemy(g, b.enemy) is .Some(e) {
+                let at = balloon_center(e, b)
+                g.pops.push(Pop { x: at.x, y: at.y, age: 0.0, color: glyph_color(b.glyph) })
+            }
+            g.pops_this_step += 1
+            g.pop_pitches.push(chain_pitch(b.chain))
+        } else if b.dying {
+            kept.push(Balloon { timer: b.timer - dt, ..b })
+        } else {
+            kept.push(b)
+        }
+    }
+    g.balloons = kept
+
+    let lost = false
+    let alive: Vec<Enemy> = []
+    let landed: Vec<Enemy> = []
+    for e in g.enemies {
+        if e.falling {
+            let vy = e.vy + GRAVITY * dt
+            let next = Enemy { y: e.y + vy * dt, vy: vy, ..e }
+            if next.y + SQUARE * 0.5 >= FIELD_RATIO {
+                landed.push(Enemy { y: FIELD_RATIO - SQUARE * 0.5, ..next })
+            } else {
+                alive.push(next)
+            }
+        } else if balloons_left(g, e.id) == 0 {
+            // Its last balloon just popped: it's dead and drops from here.
+            g.score += 1
+            alive.push(Enemy { falling: true, vy: fall_speed(g, e.kind), ..e })
+        } else if has_dying_balloon(g, e.id) {
+            // Waiting for its balloons to pop: it stays put and can't reach the floor.
+            alive.push(e)
+        } else {
+            let next = Enemy { y: e.y + fall_speed(g, e.kind) * dt, ..e }
+            if next.y + SQUARE * 0.5 >= FIELD_RATIO { lost = true }
+            alive.push(next)
+        }
+    }
+    g.enemies = alive
+    for e in landed {
+        g.thuds_this_step += 1
+        g.pops.push(Pop { x: e.x, y: e.y, age: 0.0, color: square_color(e.kind) })
+    }
+    lost
+}

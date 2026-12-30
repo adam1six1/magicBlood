@@ -33,22 +33,44 @@ pub fn draw_button(mut out: [u8], mut pen: Pen, b: Rect, label: str) {
     text(mut out, mut pen, b.x + b.w * 0.5, b.y + b.h * 0.5, 22.0, COLOR_TEXT, ALIGN_CENTER, label)
 }
 
+pub fn draw_enemy(mut out: [u8], mut pen: Pen, g: Game, f: Rect, e: Enemy) {
+    let r = BALLOON_RADIUS * f.w
+    let side = SQUARE * f.w
+    let sq = on_screen(f, e.x, e.y)
+    let tie = Pt { x: sq.x, y: sq.y - side * 0.5 }
+    for b in g.balloons {
+        if b.enemy == e.id {
+            let c = balloon_center(e, b)
+            let at = on_screen(f, c.x, c.y)
+            let line: [Pt; 2] = [Pt { x: at.x, y: at.y + r }, tie]
+            polyline(mut out, mut pen, line, 2.0, COLOR_STRING)
+        }
+    }
+    for b in g.balloons {
+        if b.enemy == e.id {
+            let c = balloon_center(e, b)
+            let at = on_screen(f, c.x, c.y)
+            disc(mut out, mut pen, at.x, at.y, r, glyph_color(b.glyph))
+            draw_glyph(mut out, mut pen, b.glyph, at, r)
+        }
+    }
+    box(mut out, mut pen, Rect { x: sq.x - side * 0.5, y: sq.y - side * 0.5, w: side, h: side }, side * 0.12, square_color(e.kind))
+}
+
 pub fn draw_field(mut out: [u8], mut pen: Pen, g: Game) {
     let f = field(g)
-    let r = CIRCLE_RADIUS * f.w
-    for c in g.circles {
-        let p = on_screen(f, c.x, c.y)
-        disc(mut out, mut pen, p.x, p.y, r, circle_color(c.glyph))
-        draw_glyph(mut out, mut pen, c.glyph, p, r)
+    for e in g.enemies {
+        draw_enemy(mut out, mut pen, g, f, e)
     }
+    let r = BALLOON_RADIUS * f.w
     for p in g.pops {
         let t = p.age / POP_SECONDS
         let alpha = std.f32.clamp((1.0 - t) * 255.0, 0.0, 255.0).to_u64()
         let at = on_screen(f, p.x, p.y)
         ring(mut out, mut pen, at.x, at.y, r * (1.0 + 0.6 * t), 4.0, (p.color & 0xffffff00) | alpha)
     }
-    // Everything above the ceiling is hidden, so new circles slide out from behind it, and
-    // the ceiling and floor lines draw over the circles.
+    // Everything above the ceiling is hidden, so new enemies slide out from behind it, and
+    // the ceiling and floor lines draw over them.
     box(mut out, mut pen, Rect { x: 0.0, y: 0.0, w: g.w, h: f.y }, 0.0, COLOR_BG)
     let ceiling: [Pt; 2] = [Pt { x: f.x, y: f.y }, Pt { x: f.x + f.w, y: f.y }]
     let floor: [Pt; 2] = [Pt { x: f.x, y: f.y + f.h }, Pt { x: f.x + f.w, y: f.y + f.h }]
@@ -102,13 +124,17 @@ pub fn render(mut out: [u8], g: Game) -> u64 {
     for _ in 0..g.clicks_pending {
         sound(mut out, mut pen, SOUND_CLICK, 1.0)
     }
+    for _ in 0..g.thuds_this_step {
+        sound(mut out, mut pen, SOUND_THUD, 1.0)
+    }
+    if g.settings_dirty { save(mut out, mut pen, settings_text(g)) }
     for pitch in g.pop_pitches {
         sound(mut out, mut pen, SOUND_POP, pitch)
     }
     let mid = g.w * 0.5
     if g.screen == SCREEN_MENU {
         text(mut out, mut pen, mid, g.h * 0.3, std.f32.min(g.w * 0.11, 56.0), COLOR_TEXT, ALIGN_CENTER, "MAGIC BLOOD")
-        text(mut out, mut pen, mid, g.h * 0.3 + 52.0, 18.0, COLOR_DIM, ALIGN_CENTER, "Draw the symbol to pop the circle")
+        text(mut out, mut pen, mid, g.h * 0.3 + 52.0, 18.0, COLOR_DIM, ALIGN_CENTER, "Pop every balloon before it lands")
         draw_button(mut out, mut pen, button_rect(g, menu_buttons_top(g), 0), "Play")
         draw_button(mut out, mut pen, button_rect(g, menu_buttons_top(g), 1), "Refresh")
         if !g.build.is_empty() {

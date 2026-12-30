@@ -2,7 +2,7 @@
 
 A small endless game for phone browsers, written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly.
 
-Circles slide down from behind the ceiling, each showing a symbol: a horizontal line, a vertical line, a V or an upside-down V. Draw that symbol anywhere on the screen (a line has to match the direction shown) and every circle showing it that has come below the ceiling stops, then pops one at a time, lowest first, with a pop sound. If a circle reaches the floor, the run is over. Your score is how many circles you popped. The play area has the same shape on every phone, so a circle always takes the same time to fall.
+Enemies are squares hanging from balloons, sliding down from behind the ceiling. Each balloon shows a symbol: a horizontal line, a vertical line, a V or an upside-down V. Draw a symbol anywhere on the screen (a line has to match the direction shown) and every balloon showing it pops, one at a time, lowest first. A square with no balloons left drops and dies when it lands. If a square reaches the floor with a balloon still attached, the run is over. Grey enemies carry 1 to 3 balloons, yellow ones 5. Your score is how many enemies you killed, and killing several with one stroke fills the meter under the floor.
 
 - **Main menu:** Play.
 - **Pause** (top-right button): Resume, Retry, Quit to menu.
