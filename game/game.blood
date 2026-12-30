@@ -22,6 +22,8 @@ pub const MARGIN_SIDE: f32 = 12.0
 pub const SPAWN_SECONDS: f32 = 1.5
 /// Seconds a popped circle's ring stays on screen.
 pub const POP_SECONDS: f32 = 0.3
+/// Seconds a released stroke takes to fade out.
+pub const FADE_SECONDS: f32 = 0.33
 /// A press that moves less than this (CSS pixels) is a tap.
 pub const TAP_SLOP: f32 = 14.0
 /// Points kept per stroke; later points are dropped.
@@ -30,9 +32,9 @@ pub const MAX_STROKE_POINTS: u64 = 512
 pub const COLOR_BG: u64 = 0x14161fff
 pub const COLOR_TEXT: u64 = 0xf2f2f7ff
 pub const COLOR_DIM: u64 = 0x9a9cb0ff
-pub const COLOR_LINE_CIRCLE: u64 = 0xf2b84bff
-pub const COLOR_V_CIRCLE: u64 = 0x9b7ff2ff
-pub const COLOR_GLYPH: u64 = 0x14161fff
+pub const COLOR_LINE_CIRCLE: u64 = 0x2ec4b6ff
+pub const COLOR_V_CIRCLE: u64 = 0xf2b84bff
+pub const COLOR_GLYPH: u64 = 0xffffffff
 pub const COLOR_TRAIL: u64 = 0xffffffcc
 pub const COLOR_BUTTON: u64 = 0x2a2d3dff
 pub const COLOR_BUTTON_EDGE: u64 = 0x4a4e66ff
@@ -70,6 +72,11 @@ pub struct Game {
     pops: Vec<Pop> = []
     stroke: Vec<Pt> = []
     pressing: bool = false
+    /// The last released stroke, fading out in `fade_color` (its symbol's color, or the trail
+    /// color when it matched no symbol).
+    fading: Vec<Pt> = []
+    fade_age: f32 = 0.0
+    fade_color: u64 = COLOR_TRAIL
     press_start: Pt = Pt { x: 0.0, y: 0.0 }
     press_travel: f32 = 0.0
     score: u64 = 0
@@ -159,6 +166,7 @@ pub fn button_at(g: Game, p: Pt) -> u64 {
 // ── Flow ──────────────────────────────────────────────────────────────────────────────────────
 
 pub fn start_run(mut g: Game) {
+    g.fading.clear()
     g.circles.clear()
     g.pops.clear()
     g.stroke.clear()
@@ -170,6 +178,7 @@ pub fn start_run(mut g: Game) {
 }
 
 pub fn quit_to_menu(mut g: Game) {
+    g.fading.clear()
     g.circles.clear()
     g.pops.clear()
     g.stroke.clear()
@@ -235,6 +244,9 @@ pub fn pointer_up(mut g: Game, p: Pt) {
     if g.screen == SCREEN_PLAY {
         let glyph = read_stroke(g.stroke.view_of())
         if glyph != GLYPH_NONE { pop_all(mut g, glyph) }
+        g.fade_color = if glyph == GLYPH_NONE { COLOR_TRAIL } else { circle_color(glyph) }
+        g.fade_age = 0.0
+        g.fading = std.mem.take(mut g.stroke)
     }
     g.stroke.clear()
 }
@@ -294,6 +306,10 @@ pub fn step(mut g: Game, dt_in: f32) {
         if p.age + dt < POP_SECONDS { aged.push(Pop { age: p.age + dt, ..p }) }
     }
     g.pops = aged
+    if !g.fading.is_empty() {
+        g.fade_age += dt
+        if g.fade_age >= FADE_SECONDS { g.fading.clear() }
+    }
     if g.screen != SCREEN_PLAY { return }
 
     g.spawn_timer -= dt

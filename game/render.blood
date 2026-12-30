@@ -57,6 +57,11 @@ pub fn draw_pause_icon(mut out: [u8], mut pen: Pen, g: Game) {
 }
 
 pub fn draw_trail(mut out: [u8], mut pen: Pen, g: Game) {
+    if g.fading.len() >= 2 {
+        let t = std.f32.clamp(g.fade_age / FADE_SECONDS, 0.0, 1.0)
+        let alpha = ((g.fade_color & 255).to_f32() * (1.0 - t)).to_u64()
+        polyline(mut out, mut pen, g.fading.view_of(), 6.0, (g.fade_color & 0xffffff00) | alpha)
+    }
     if g.pressing && g.stroke.len() >= 2 {
         polyline(mut out, mut pen, g.stroke.view_of(), 6.0, COLOR_TRAIL)
     }

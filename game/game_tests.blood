@@ -196,3 +196,28 @@ test "a frame fits in a small buffer and stops cleanly when full" {
     let small: [u8; 16] = [0u8; 16]
     assert render(mut small, g) <= 16
 }
+
+test "a released stroke takes its symbol's color and fades out" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    swipe(mut g, Pt { x: 60.0, y: 600.0 }, Pt { x: 300.0, y: 610.0 })
+    assert g.fading.len() > 2
+    assert g.fade_color == COLOR_LINE_CIRCLE
+    for _ in 0..4 { step(mut g, 0.05) }
+    assert !g.fading.is_empty()
+    for _ in 0..4 { step(mut g, 0.05) }
+    assert g.fading.is_empty()
+}
+
+test "a stroke that is no symbol fades in the normal color" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    pointer_down(mut g, Pt { x: 100.0, y: 300.0 })
+    for i in 0..41 {
+        let a = i.to_f32() / 40.0 * std.f32.TAU
+        pointer_move(mut g, Pt { x: 150.0 + 60.0 * std.f32.cos(a), y: 300.0 + 60.0 * std.f32.sin(a) })
+    }
+    pointer_up(mut g, Pt { x: 210.0, y: 300.0 })
+    assert g.fading.len() > 2
+    assert g.fade_color == COLOR_TRAIL
+}
