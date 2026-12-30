@@ -1,4 +1,4 @@
-namespace glyphfall
+namespace magicblood
 
 priv fn tap(mut g: Game, p: Pt) {
     pointer_down(mut g, p)

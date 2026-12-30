@@ -11,7 +11,7 @@
 ///   5 BOX          x y w h radius color
 ///   6 TEXT         x y size color align byte_count bytes... (padded to a 4-byte boundary)
 ///   7 BOX_OUTLINE  x y w h radius width color
-namespace glyphfall
+namespace magicblood
 
 pub const OP_CLEAR: u64 = 1
 pub const OP_DISC: u64 = 2

@@ -1,11 +1,11 @@
-# Glyphfall (magicBlood)
+# Magic Blood (magicBlood)
 
 Mobile-browser game in the Blood language (pre-alpha, pinned to **0.0.26**). Portrait, touch first, played in Safari on iPhone. Goal: tiny, very fast browser games written in Blood with no engine.
 
 ## Rules for working here
 
 - Discuss design ideas and write them down before building. Build only after Adam says yes. Don't add features beyond what he asked for.
-- Keep game logic in Blood. `web/glyphfall.js` stays a thin host: load the module, forward input and size, paint the draw list. If the JS starts making game decisions, move them into Blood.
+- Keep game logic in Blood. `web/magicblood.js` stays a thin host: load the module, forward input and size, paint the draw list. If the JS starts making game decisions, move them into Blood.
 - Original game only: no names, art, sound or text from other games.
 
 ## Install Blood
@@ -27,7 +27,7 @@ blood --version
 blood check .            # types and ownership
 blood test .             # game/*_tests.blood
 blood lint .
-blood build glyphfall.root --emit cdylib --target wasm32-unknown -o web/glyphfall.wasm
+blood build magicblood.root --emit cdylib --target wasm32-unknown -o web/magicblood.wasm
 node tools/headless_check.mjs   # runs the real page glue + wasm in Node with a fake canvas
 python3 -m http.server -d web 8000   # play at http://localhost:8000
 ```
@@ -36,19 +36,19 @@ The headless check catches load errors, traps and broken draw lists. It can't ju
 
 ## Deploy
 
-`.github/workflows/pages.yml` checks, tests, builds the wasm and runs the headless check on every push, and deploys `web/` to GitHub Pages on pushes to `main`. Pages must be enabled in the repo settings with Source set to "GitHub Actions". A private repo can use Pages only on a paid GitHub plan. `web/glyphfall.wasm` is built by CI and not committed.
+`.github/workflows/pages.yml` checks, tests, builds the wasm and runs the headless check on every push, and deploys `web/` to GitHub Pages on pushes to `main`. Pages must be enabled in the repo settings with Source set to "GitHub Actions". A private repo can use Pages only on a paid GitHub plan. `web/magicblood.wasm` is built by CI and not committed.
 
 ## Layout
 
-- `package.blood`: package `glyphfall`, sources in `game/`, entry `glyphfall.root`, exports `gf_*`.
-- `game/exports.blood`: the wasm entry points (`gf_new`, `gf_resize`, `gf_pointer`, `gf_hidden`, `gf_frame`, `gf_root`). State lives in a `std.hot` box behind a `u64` handle (Blood has no mutable globals); `gf_frame` uses `try_box_take`/`try_box_put` because a `try_with_box_mut` closure can't write to the caller's `mut [u8]`.
+- `package.blood`: package `magicblood`, sources in `game/`, entry `magicblood.root`, exports `mb_*`.
+- `game/exports.blood`: the wasm entry points (`mb_new`, `mb_resize`, `mb_pointer`, `mb_hidden`, `mb_frame`, `mb_root`). State lives in a `std.hot` box behind a `u64` handle (Blood has no mutable globals); `mb_frame` uses `try_box_take`/`try_box_put` because a `try_with_box_mut` closure can't write to the caller's `mut [u8]`.
 - `game/game.blood`: screens, falling circles, spawning, scoring, buttons, tuning constants (fall time, spawn interval, colors).
 - `game/glyph.blood`: stroke recognition (line any direction, V either direction).
-- `game/render.blood` + `game/draw.blood`: game state to draw list; the word format is documented at the top of `draw.blood` and mirrored in `paint()` in `web/glyphfall.js`.
-- `web/`: `index.html`, `glyphfall.js` (host glue), built `glyphfall.wasm`.
+- `game/render.blood` + `game/draw.blood`: game state to draw list; the word format is documented at the top of `draw.blood` and mirrored in `paint()` in `web/magicblood.js`.
+- `web/`: `index.html`, `magicblood.js` (host glue), built `magicblood.wasm`.
 
 ## Blood gotchas met so far
 
 - Integer overflow traps (shows up in JS as `unreachable`). Wrap hashing/RNG math in a function marked `@overflow(wrap)`.
 - `u64` crosses to JS as `BigInt`; the game handle is one.
-- Build from `glyphfall.root` (the keep-alive export) so every export stays in the module.
+- Build from `magicblood.root` (the keep-alive export) so every export stays in the module.

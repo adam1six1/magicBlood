@@ -1,12 +1,12 @@
-/// Glyphfall: a small endless game for phone browsers, written in Blood and built for
+/// Magic Blood: a small endless game for phone browsers, written in Blood and built for
 /// `wasm32-unknown-unknown`. All game rules, input handling and layout live in Blood; the page's
 /// JavaScript only forwards touches and paints the draw list Blood writes each frame.
 Package {
-    name: "glyphfall"
+    name: "magicblood"
     version: "0.1.0"
     src: "game"
-    entry: "glyphfall.root"
+    entry: "magicblood.root"
     caps: []
     test_caps: []
-    ffi: Ffi { symbols: ["gf_*"] }
+    ffi: Ffi { symbols: ["mb_*"] }
 }

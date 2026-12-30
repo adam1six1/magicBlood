@@ -1,4 +1,4 @@
-# Builds Glyphfall with Blood on every push and publishes web/ to GitHub Pages from main.
+# Builds Magic Blood with Blood on every push and publishes web/ to GitHub Pages from main.
 name: Build and publish
 
 on:
@@ -28,7 +28,7 @@ jobs:
           blood check .
           blood test .
       - name: Build the wasm module
-        run: blood build glyphfall.root --emit cdylib --target wasm32-unknown -o web/glyphfall.wasm
+        run: blood build magicblood.root --emit cdylib --target wasm32-unknown -o web/magicblood.wasm
       - name: Headless check
         run: node tools/headless_check.mjs
       - uses: actions/upload-pages-artifact@v3

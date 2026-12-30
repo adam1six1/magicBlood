@@ -1,5 +1,5 @@
 /// Reading what the player drew. A finished stroke is either a line, a V, or nothing.
-namespace glyphfall
+namespace magicblood
 
 @derive(Copy, Eq, Show)
 pub struct Pt { x: f32, y: f32 }

@@ -1,5 +1,5 @@
 /// Turning the game state into a draw list.
-namespace glyphfall
+namespace magicblood
 
 pub fn draw_glyph(mut out: [u8], mut pen: Pen, c: Circle, r: f32) {
     let s = r * 0.5
@@ -65,7 +65,7 @@ pub fn render(mut out: [u8], g: Game) -> u64 {
     clear(mut out, mut pen, COLOR_BG)
     let mid = g.w * 0.5
     if g.screen == SCREEN_MENU {
-        text(mut out, mut pen, mid, g.h * 0.3, std.f32.min(g.w * 0.13, 64.0), COLOR_TEXT, ALIGN_CENTER, "GLYPHFALL")
+        text(mut out, mut pen, mid, g.h * 0.3, std.f32.min(g.w * 0.11, 56.0), COLOR_TEXT, ALIGN_CENTER, "MAGIC BLOOD")
         text(mut out, mut pen, mid, g.h * 0.3 + 52.0, 18.0, COLOR_DIM, ALIGN_CENTER, "Draw the symbol to pop the circle")
         draw_button(mut out, mut pen, button_rect(g, menu_buttons_top(g), 0), "Play")
     } else if g.screen == SCREEN_PLAY {

@@ -1,4 +1,4 @@
-// Headless check: runs web/glyphfall.js and web/glyphfall.wasm in Node with a fake page and a
+// Headless check: runs web/magicblood.js and web/magicblood.wasm in Node with a fake page and a
 // canvas that records what it is asked to draw, then plays a short scripted session through the
 // same pointer events a phone sends. It catches load errors, traps and broken draw lists; it can't
 // tell you how the game feels. Run: node tools/headless_check.mjs
@@ -37,7 +37,7 @@ globalThis.window = { devicePixelRatio: 3, addEventListener: on('window') };
 let frames = [];
 globalThis.requestAnimationFrame = (fn) => { frames.push(fn); };
 globalThis.fetch = async () => {
-  const bytes = fs.readFileSync(path.join(web, 'glyphfall.wasm'));
+  const bytes = fs.readFileSync(path.join(web, 'magicblood.wasm'));
   return { ok: true, clone() { return this; }, arrayBuffer: async () => bytes };
 };
 
@@ -83,13 +83,13 @@ function lerp(a, b, steps) {
 }
 
 const t0 = performance.now();
-await import(pathToFileURL(path.join(web, 'glyphfall.js')).href);
+await import(pathToFileURL(path.join(web, 'magicblood.js')).href);
 await new Promise((r) => setTimeout(r, 50));
 if (errorText) throw new Error(errorText);
 console.log(`ok  loaded in ${(performance.now() - t0).toFixed(1)} ms`);
 
 runFrames(0.1);
-expectText('main menu', 'GLYPHFALL');
+expectText('main menu', 'MAGIC BLOOD');
 const playY = H * 0.55 + 29;
 tap(W / 2, playY);
 runFrames(2);

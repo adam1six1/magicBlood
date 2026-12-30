@@ -3,4 +3,4 @@
 *.o
 *.obj
 # Built by CI (and by you locally); not committed
-web/glyphfall.wasm
+web/magicblood.wasm

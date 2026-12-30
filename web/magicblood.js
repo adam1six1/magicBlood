@@ -1,5 +1,5 @@
-// Glyphfall page glue. Everything the game decides (rules, screens, layout, what to draw) happens
-// in glyphfall.wasm, which Blood builds. This file only does what a page must:
+// Magic Blood page glue. Everything the game decides (rules, screens, layout, what to draw) happens
+// in magicblood.wasm, which Blood builds. This file only does what a page must:
 //   1. load the module (it has no imports),
 //   2. pass touches and the screen size in,
 //   3. paint the draw list the module writes each frame (format in game/draw.blood).
@@ -16,8 +16,8 @@ function fail(message) {
 }
 
 async function load() {
-  const response = await fetch('glyphfall.wasm');
-  if (!response.ok) throw new Error(`glyphfall.wasm: HTTP ${response.status}`);
+  const response = await fetch('magicblood.wasm');
+  if (!response.ok) throw new Error(`magicblood.wasm: HTTP ${response.status}`);
   try {
     return (await WebAssembly.instantiateStreaming(response.clone(), {})).instance;
   } catch {
@@ -121,13 +121,13 @@ async function main() {
   }
   fit();
 
-  const game = e.gf_new(width, height, (Math.random() * 0xffffffff) >>> 0);
+  const game = e.mb_new(width, height, (Math.random() * 0xffffffff) >>> 0);
   if (!game) throw new Error('the game could not start');
   const out = e.blood_alloc(CAPACITY, 16) >>> 0;
   if (!out) throw new Error('out of memory');
 
-  window.addEventListener('resize', () => { fit(); e.gf_resize(game, width, height); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) e.gf_hidden(game); });
+  window.addEventListener('resize', () => { fit(); e.mb_resize(game, width, height); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) e.mb_hidden(game); });
 
   // One finger at a time draws; extra fingers are ignored.
   let active = null;
@@ -139,19 +139,19 @@ async function main() {
     if (active !== null) return;
     active = ev.pointerId;
     canvas.setPointerCapture(ev.pointerId);
-    e.gf_pointer(game, 0, ...at(ev));
+    e.mb_pointer(game, 0, ...at(ev));
     ev.preventDefault();
   });
   canvas.addEventListener('pointermove', (ev) => {
     if (ev.pointerId !== active) return;
     const list = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
-    for (const p of (list.length ? list : [ev])) e.gf_pointer(game, 1, ...at(p));
+    for (const p of (list.length ? list : [ev])) e.mb_pointer(game, 1, ...at(p));
     ev.preventDefault();
   });
   const end = (kind) => (ev) => {
     if (ev.pointerId !== active) return;
     active = null;
-    e.gf_pointer(game, kind, ...at(ev));
+    e.mb_pointer(game, kind, ...at(ev));
   };
   canvas.addEventListener('pointerup', end(2));
   canvas.addEventListener('pointercancel', end(3));
@@ -165,10 +165,10 @@ async function main() {
     const dt = Math.max(0, (now - last) / 1000);
     last = now;
     try {
-      const bytes = e.gf_frame(game, dt, out, CAPACITY);
+      const bytes = e.mb_frame(game, dt, out, CAPACITY);
       paint(e.memory, out, bytes);
     } catch (err) {
-      fail(`Glyphfall stopped: ${err.message}`);
+      fail(`Magic Blood stopped: ${err.message}`);
       return;
     }
     requestAnimationFrame(frame);
@@ -176,4 +176,4 @@ async function main() {
   requestAnimationFrame(frame);
 }
 
-main().catch((err) => fail(`Glyphfall could not load: ${err.message}`));
+main().catch((err) => fail(`Magic Blood could not load: ${err.message}`));

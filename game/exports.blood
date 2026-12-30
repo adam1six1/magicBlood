@@ -1,16 +1,16 @@
 /// The page-facing entry points. The page holds one game handle and calls these; there are no
 /// imports, so the module runs with an empty import object.
 ///
-/// Pointer kinds for `gf_pointer`: 0 down, 1 move, 2 up, 3 cancel.
-namespace glyphfall
+/// Pointer kinds for `mb_pointer`: 0 down, 1 move, 2 up, 3 cancel.
+namespace magicblood
 
 @overflow(wrap)
 priv fn spread_seed(seed: u32) -> u64 {
     seed.to_u64() * 0x9e3779b97f4a7c15 + 0x2545f4914f6cdd1d
 }
 
-@export("gf_new")
-pub fn gf_new(w: f32, h: f32, seed: u32) -> u64 {
+@export("mb_new")
+pub fn mb_new(w: f32, h: f32, seed: u32) -> u64 {
     let g = Game.new(w, h, spread_seed(seed))
     match std.hot.try_box_new(move g) {
         .Ok(handle) => handle,
@@ -18,13 +18,13 @@ pub fn gf_new(w: f32, h: f32, seed: u32) -> u64 {
     }
 }
 
-@export("gf_resize")
-pub fn gf_resize(handle: u64, w: f32, h: f32) {
+@export("mb_resize")
+pub fn mb_resize(handle: u64, w: f32, h: f32) {
     let _ = std.hot.try_with_box_mut(handle) { mut g: Game => resize(mut g, w, h) }
 }
 
-@export("gf_pointer")
-pub fn gf_pointer(handle: u64, kind: u32, x: f32, y: f32) {
+@export("mb_pointer")
+pub fn mb_pointer(handle: u64, kind: u32, x: f32, y: f32) {
     let p = Pt { x: x, y: y }
     let _ = std.hot.try_with_box_mut(handle) { mut g: Game =>
         if kind == 0 {
@@ -39,15 +39,15 @@ pub fn gf_pointer(handle: u64, kind: u32, x: f32, y: f32) {
     }
 }
 
-@export("gf_hidden")
-pub fn gf_hidden(handle: u64) {
+@export("mb_hidden")
+pub fn mb_hidden(handle: u64) {
     let _ = std.hot.try_with_box_mut(handle) { mut g: Game => auto_pause(mut g) }
 }
 
 /// Advances the game by `dt` seconds and writes the frame's draw list into `out`.
 /// Returns the number of bytes written.
-@export("gf_frame")
-pub fn gf_frame(handle: u64, dt: f32, mut out: [u8]) -> u32 {
+@export("mb_frame")
+pub fn mb_frame(handle: u64, dt: f32, mut out: [u8]) -> u32 {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
     step(mut g, dt)
     let used = render(mut out, g)
@@ -56,15 +56,15 @@ pub fn gf_frame(handle: u64, dt: f32, mut out: [u8]) -> u32 {
 }
 
 /// Keep-alive anchor: building from this root keeps every export in the module.
-@export("gf_root")
+@export("mb_root")
 pub fn root(flag: u32) -> u32 {
     if flag == 0x474c5946 {
-        let h = gf_new(390.0, 844.0, 1)
-        gf_resize(h, 390.0, 844.0)
-        gf_pointer(h, 0, 1.0, 1.0)
-        gf_hidden(h)
+        let h = mb_new(390.0, 844.0, 1)
+        mb_resize(h, 390.0, 844.0)
+        mb_pointer(h, 0, 1.0, 1.0)
+        mb_hidden(h)
         let buf: [u8; 4] = [0u8, 0u8, 0u8, 0u8]
-        let _ = gf_frame(h, 0.016, mut buf)
+        let _ = mb_frame(h, 0.016, mut buf)
     }
     flag
 }

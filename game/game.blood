@@ -1,5 +1,5 @@
 /// The game itself: screens, falling circles, scoring and buttons. Sizes are CSS pixels.
-namespace glyphfall
+namespace magicblood
 
 pub const SCREEN_MENU: u64 = 0
 pub const SCREEN_PLAY: u64 = 1

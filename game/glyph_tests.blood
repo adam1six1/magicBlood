@@ -1,4 +1,4 @@
-namespace glyphfall
+namespace magicblood
 
 priv fn line_from(a: Pt, b: Pt, steps: u64) -> Vec<Pt> {
     let pts: Vec<Pt> = []
