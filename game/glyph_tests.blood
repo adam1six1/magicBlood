@@ -1,0 +1,53 @@
+namespace glyphfall
+
+priv fn line_from(a: Pt, b: Pt, steps: u64) -> Vec<Pt> {
+    let pts: Vec<Pt> = []
+    for i in 0..(steps + 1) {
+        let t = i.to_f32() / steps.to_f32()
+        pts.push(Pt { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+    }
+    pts
+}
+
+priv fn join(a: Vec<Pt>, b: Vec<Pt>) -> Vec<Pt> {
+    let out: Vec<Pt> = []
+    for p in a { out.push(p) }
+    for i in 1..b.len() { out.push(b[i]) }
+    out
+}
+
+test "a flat stroke is a line" {
+    assert read_stroke(line_from(Pt { x: 20.0, y: 300.0 }, Pt { x: 220.0, y: 310.0 }, 20)) == GLYPH_LINE
+}
+
+test "a steep stroke is a line too" {
+    assert read_stroke(line_from(Pt { x: 100.0, y: 100.0 }, Pt { x: 130.0, y: 300.0 }, 20)) == GLYPH_LINE
+}
+
+test "a V drawn left to right" {
+    let v = join(line_from(Pt { x: 50.0, y: 100.0 }, Pt { x: 100.0, y: 200.0 }, 10), line_from(Pt { x: 100.0, y: 200.0 }, Pt { x: 150.0, y: 100.0 }, 10))
+    assert read_stroke(v) == GLYPH_V
+}
+
+test "a V drawn right to left" {
+    let v = join(line_from(Pt { x: 150.0, y: 90.0 }, Pt { x: 105.0, y: 210.0 }, 10), line_from(Pt { x: 105.0, y: 210.0 }, Pt { x: 60.0, y: 110.0 }, 10))
+    assert read_stroke(v) == GLYPH_V
+}
+
+test "an upside-down V is nothing" {
+    let v = join(line_from(Pt { x: 50.0, y: 200.0 }, Pt { x: 100.0, y: 100.0 }, 10), line_from(Pt { x: 100.0, y: 100.0 }, Pt { x: 150.0, y: 200.0 }, 10))
+    assert read_stroke(v) == GLYPH_NONE
+}
+
+test "a tap is nothing" {
+    assert read_stroke(line_from(Pt { x: 50.0, y: 50.0 }, Pt { x: 55.0, y: 52.0 }, 3)) == GLYPH_NONE
+}
+
+test "a circle-ish loop is nothing" {
+    let pts: Vec<Pt> = []
+    for i in 0..41 {
+        let a = i.to_f32() / 40.0 * std.f32.TAU
+        pts.push(Pt { x: 100.0 + 60.0 * std.f32.cos(a), y: 100.0 + 60.0 * std.f32.sin(a) })
+    }
+    assert read_stroke(pts) == GLYPH_NONE
+}

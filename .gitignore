@@ -1,0 +1,6 @@
+# Blood's local store and build outputs
+.blood/
+*.o
+*.obj
+# Built by CI (and by you locally); not committed
+web/glyphfall.wasm

@@ -1,0 +1,280 @@
+/// The game itself: screens, falling circles, scoring and buttons. Sizes are CSS pixels.
+namespace glyphfall
+
+pub const SCREEN_MENU: u64 = 0
+pub const SCREEN_PLAY: u64 = 1
+pub const SCREEN_PAUSED: u64 = 2
+pub const SCREEN_OVER: u64 = 3
+
+/// Seconds a circle takes to fall from the top edge to the bottom edge.
+pub const FALL_SECONDS: f32 = 7.0
+/// Seconds between new circles.
+pub const SPAWN_SECONDS: f32 = 1.5
+/// Seconds a popped circle's ring stays on screen.
+pub const POP_SECONDS: f32 = 0.3
+/// A press that moves less than this (CSS pixels) is a tap.
+pub const TAP_SLOP: f32 = 14.0
+/// Points kept per stroke; later points are dropped.
+pub const MAX_STROKE_POINTS: u64 = 512
+
+pub const COLOR_BG: u64 = 0x14161fff
+pub const COLOR_TEXT: u64 = 0xf2f2f7ff
+pub const COLOR_DIM: u64 = 0x9a9cb0ff
+pub const COLOR_LINE_CIRCLE: u64 = 0xf2b84bff
+pub const COLOR_V_CIRCLE: u64 = 0x9b7ff2ff
+pub const COLOR_GLYPH: u64 = 0x14161fff
+pub const COLOR_TRAIL: u64 = 0xffffffcc
+pub const COLOR_BUTTON: u64 = 0x2a2d3dff
+pub const COLOR_BUTTON_EDGE: u64 = 0x4a4e66ff
+pub const COLOR_SHADE: u64 = 0x0b0c12d0
+
+pub const BUTTON_NONE: u64 = 0
+pub const BUTTON_PLAY: u64 = 1
+pub const BUTTON_RESUME: u64 = 2
+pub const BUTTON_RETRY: u64 = 3
+pub const BUTTON_QUIT: u64 = 4
+pub const BUTTON_PAUSE: u64 = 5
+
+@derive(Copy, Eq, Show)
+pub struct Rect { x: f32, y: f32, w: f32, h: f32 }
+
+pub fn Rect.contains(r: Rect, p: Pt) -> bool {
+    p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h
+}
+
+@derive(Copy, Eq, Show)
+pub struct Circle { x: f32, y: f32, glyph: u64 }
+
+@derive(Copy, Eq, Show)
+pub struct Pop { x: f32, y: f32, age: f32, color: u64 }
+
+pub struct Game {
+    w: f32 = 390.0
+    h: f32 = 844.0
+    screen: u64 = SCREEN_MENU
+    circles: Vec<Circle> = []
+    pops: Vec<Pop> = []
+    stroke: Vec<Pt> = []
+    pressing: bool = false
+    press_start: Pt = Pt { x: 0.0, y: 0.0 }
+    press_travel: f32 = 0.0
+    score: u64 = 0
+    spawn_timer: f32 = 0.0
+    rng: u64 = 0x9e3779b97f4a7c15
+}
+
+pub fn Game.new(w: f32, h: f32, seed: u64) -> Game {
+    Game { w: w, h: h, rng: seed | 1 }
+}
+
+// ── Randomness ────────────────────────────────────────────────────────────────────────────────
+
+@overflow(wrap)
+pub fn next_u64(mut g: Game) -> u64 {
+    let x = g.rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    g.rng = x
+    x
+}
+
+/// A number in `0.0..1.0`.
+pub fn next_unit(mut g: Game) -> f32 {
+    (next_u64(mut g) >> 40).to_f32() / 16777216.0
+}
+
+// ── Layout ────────────────────────────────────────────────────────────────────────────────────
+
+pub fn radius(g: Game) -> f32 {
+    std.f32.clamp(g.w * 0.09, 26.0, 52.0)
+}
+
+pub fn fall_speed(g: Game) -> f32 {
+    g.h / FALL_SECONDS
+}
+
+pub fn pause_rect(g: Game) -> Rect {
+    Rect { x: g.w - 64.0, y: 8.0, w: 56.0, h: 56.0 }
+}
+
+/// The `i`th button of a centered column whose top sits at `top`.
+pub fn button_rect(g: Game, top: f32, i: u64) -> Rect {
+    let w = std.f32.min(g.w * 0.72, 300.0)
+    let h: f32 = 58.0
+    Rect { x: (g.w - w) * 0.5, y: top + i.to_f32() * (h + 16.0), w: w, h: h }
+}
+
+pub fn menu_buttons_top(g: Game) -> f32 { g.h * 0.55 }
+pub fn pause_buttons_top(g: Game) -> f32 { g.h * 0.42 }
+pub fn over_buttons_top(g: Game) -> f32 { g.h * 0.52 }
+
+/// Which button, if any, a tap at `p` lands on for the current screen.
+pub fn button_at(g: Game, p: Pt) -> u64 {
+    if g.screen == SCREEN_MENU {
+        if button_rect(g, menu_buttons_top(g), 0).contains(p) { return BUTTON_PLAY }
+    } else if g.screen == SCREEN_PLAY {
+        if pause_rect(g).contains(p) { return BUTTON_PAUSE }
+    } else if g.screen == SCREEN_PAUSED {
+        let top = pause_buttons_top(g)
+        if button_rect(g, top, 0).contains(p) { return BUTTON_RESUME }
+        if button_rect(g, top, 1).contains(p) { return BUTTON_RETRY }
+        if button_rect(g, top, 2).contains(p) { return BUTTON_QUIT }
+    } else if g.screen == SCREEN_OVER {
+        let top = over_buttons_top(g)
+        if button_rect(g, top, 0).contains(p) { return BUTTON_RETRY }
+        if button_rect(g, top, 1).contains(p) { return BUTTON_QUIT }
+    }
+    BUTTON_NONE
+}
+
+// ── Flow ──────────────────────────────────────────────────────────────────────────────────────
+
+pub fn start_run(mut g: Game) {
+    g.circles.clear()
+    g.pops.clear()
+    g.stroke.clear()
+    g.pressing = false
+    g.score = 0
+    g.spawn_timer = 0.0
+    g.screen = SCREEN_PLAY
+}
+
+pub fn quit_to_menu(mut g: Game) {
+    g.circles.clear()
+    g.pops.clear()
+    g.stroke.clear()
+    g.pressing = false
+    g.screen = SCREEN_MENU
+}
+
+pub fn press_button(mut g: Game, b: u64) {
+    if b == BUTTON_PLAY || b == BUTTON_RETRY {
+        start_run(mut g)
+    } else if b == BUTTON_RESUME {
+        g.screen = SCREEN_PLAY
+    } else if b == BUTTON_QUIT {
+        quit_to_menu(mut g)
+    } else if b == BUTTON_PAUSE {
+        g.stroke.clear()
+        g.pressing = false
+        g.screen = SCREEN_PAUSED
+    }
+}
+
+pub fn resize(mut g: Game, w: f32, h: f32) {
+    let sx = if g.w > 0.0 { w / g.w } else { 1.0 }
+    let sy = if g.h > 0.0 { h / g.h } else { 1.0 }
+    for c in mut g.circles {
+        c.x = c.x * sx
+        c.y = c.y * sy
+    }
+    g.w = std.f32.max(w, 100.0)
+    g.h = std.f32.max(h, 100.0)
+}
+
+/// Pauses a run in progress, for when the page is hidden.
+pub fn auto_pause(mut g: Game) {
+    if g.screen == SCREEN_PLAY { press_button(mut g, BUTTON_PAUSE) }
+}
+
+// ── Input ─────────────────────────────────────────────────────────────────────────────────────
+
+pub fn pointer_down(mut g: Game, p: Pt) {
+    g.pressing = true
+    g.press_start = p
+    g.press_travel = 0.0
+    g.stroke.clear()
+    g.stroke.push(p)
+}
+
+pub fn pointer_move(mut g: Game, p: Pt) {
+    if !g.pressing { return }
+    let n = g.stroke.len()
+    if n == 0 { g.stroke.push(p); return }
+    let last = g.stroke[n - 1]
+    let step = dist(last, p)
+    if step < 2.0 { return }
+    g.press_travel += step
+    if n < MAX_STROKE_POINTS { g.stroke.push(p) }
+}
+
+pub fn pointer_up(mut g: Game, p: Pt) {
+    if !g.pressing { return }
+    pointer_move(mut g, p)
+    g.pressing = false
+    if g.press_travel < TAP_SLOP {
+        g.stroke.clear()
+        let b = button_at(g, g.press_start)
+        if b != BUTTON_NONE && button_at(g, p) == b { press_button(mut g, b) }
+        return
+    }
+    if g.screen == SCREEN_PLAY {
+        let glyph = read_stroke(g.stroke.view_of())
+        if glyph != GLYPH_NONE { pop_all(mut g, glyph) }
+    }
+    g.stroke.clear()
+}
+
+pub fn pointer_cancel(mut g: Game) {
+    g.pressing = false
+    g.stroke.clear()
+}
+
+pub fn circle_color(glyph: u64) -> u64 {
+    if glyph == GLYPH_LINE { COLOR_LINE_CIRCLE } else { COLOR_V_CIRCLE }
+}
+
+/// Pops every circle showing `glyph`.
+pub fn pop_all(mut g: Game, glyph: u64) {
+    let kept: Vec<Circle> = []
+    for c in g.circles {
+        if c.glyph == glyph {
+            g.pops.push(Pop { x: c.x, y: c.y, age: 0.0, color: circle_color(c.glyph) })
+            g.score += 1
+        } else {
+            kept.push(c)
+        }
+    }
+    g.circles = kept
+}
+
+// ── Time ──────────────────────────────────────────────────────────────────────────────────────
+
+pub fn spawn(mut g: Game) {
+    let r = radius(g)
+    let left = r + 10.0
+    let span = std.f32.max(g.w - 2.0 * left, 1.0)
+    let x = left + next_unit(mut g) * span
+    let glyph = if next_unit(mut g) < 0.5 { GLYPH_LINE } else { GLYPH_V }
+    g.circles.push(Circle { x: x, y: -r, glyph: glyph })
+}
+
+pub fn step(mut g: Game, dt_in: f32) {
+    // A long gap (a hidden tab, a slow frame) never skips the player past a circle.
+    let dt = std.f32.clamp(dt_in, 0.0, 0.05)
+    let aged: Vec<Pop> = []
+    for p in g.pops {
+        if p.age + dt < POP_SECONDS { aged.push(Pop { age: p.age + dt, ..p }) }
+    }
+    g.pops = aged
+    if g.screen != SCREEN_PLAY { return }
+
+    g.spawn_timer -= dt
+    if g.spawn_timer <= 0.0 {
+        spawn(mut g)
+        g.spawn_timer += SPAWN_SECONDS
+    }
+    let dy = fall_speed(g) * dt
+    let r = radius(g)
+    let lost = false
+    for c in mut g.circles {
+        c.y += dy
+        if c.y + r >= g.h { lost = true }
+    }
+    if lost {
+        g.stroke.clear()
+        g.pressing = false
+        g.screen = SCREEN_OVER
+    }
+}

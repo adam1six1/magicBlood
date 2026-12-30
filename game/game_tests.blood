@@ -1,0 +1,95 @@
+namespace glyphfall
+
+priv fn tap(mut g: Game, p: Pt) {
+    pointer_down(mut g, p)
+    pointer_up(mut g, p)
+}
+
+priv fn center(r: Rect) -> Pt {
+    Pt { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 }
+}
+
+priv fn swipe(mut g: Game, a: Pt, b: Pt) {
+    pointer_down(mut g, a)
+    for i in 1..21 {
+        let t = i.to_f32() / 20.0
+        pointer_move(mut g, Pt { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+    }
+    pointer_up(mut g, b)
+}
+
+test "Play starts a run" {
+    let g = Game.new(390.0, 844.0, 7)
+    assert g.screen == SCREEN_MENU
+    tap(mut g, center(button_rect(g, menu_buttons_top(g), 0)))
+    assert g.screen == SCREEN_PLAY
+    assert g.score == 0
+}
+
+test "a drawn line pops only line circles" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.circles.push(Circle { x: 100.0, y: 200.0, glyph: GLYPH_LINE })
+    g.circles.push(Circle { x: 200.0, y: 300.0, glyph: GLYPH_V })
+    g.circles.push(Circle { x: 300.0, y: 250.0, glyph: GLYPH_LINE })
+    swipe(mut g, Pt { x: 60.0, y: 600.0 }, Pt { x: 300.0, y: 610.0 })
+    assert g.score == 2
+    assert g.circles.len() == 1
+    assert g.circles[0].glyph == GLYPH_V
+}
+
+test "a circle reaching the bottom ends the run" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    for _ in 0..((FALL_SECONDS * 60.0).to_u64() + 30) {
+        step(mut g, 1.0 / 60.0)
+        if g.screen == SCREEN_OVER { break }
+    }
+    assert g.screen == SCREEN_OVER
+}
+
+test "pause, resume, retry and quit" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.score = 5
+    tap(mut g, center(pause_rect(g)))
+    assert g.screen == SCREEN_PAUSED
+    tap(mut g, center(button_rect(g, pause_buttons_top(g), 0)))
+    assert g.screen == SCREEN_PLAY
+    tap(mut g, center(pause_rect(g)))
+    tap(mut g, center(button_rect(g, pause_buttons_top(g), 1)))
+    assert g.screen == SCREEN_PLAY
+    assert g.score == 0
+    tap(mut g, center(pause_rect(g)))
+    tap(mut g, center(button_rect(g, pause_buttons_top(g), 2)))
+    assert g.screen == SCREEN_MENU
+}
+
+test "game over offers retry and quit" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.screen = SCREEN_OVER
+    tap(mut g, center(button_rect(g, over_buttons_top(g), 0)))
+    assert g.screen == SCREEN_PLAY
+    g.screen = SCREEN_OVER
+    tap(mut g, center(button_rect(g, over_buttons_top(g), 1)))
+    assert g.screen == SCREEN_MENU
+}
+
+test "the game does not move while paused" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    step(mut g, 0.02)
+    let y = g.circles[0].y
+    press_button(mut g, BUTTON_PAUSE)
+    step(mut g, 0.05)
+    assert g.circles[0].y == y
+}
+
+test "a frame fits in a small buffer and stops cleanly when full" {
+    let g = Game.new(390.0, 844.0, 7)
+    let big: [u8; 8192] = [0u8; 8192]
+    assert render(mut big, g) > 0
+    let small: [u8; 16] = [0u8; 16]
+    assert render(mut small, g) <= 16
+}

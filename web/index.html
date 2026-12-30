@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#14161f">
+<title>Glyphfall</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14161f; overflow: hidden; overscroll-behavior: none; }
+  body { position: fixed; inset: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
+  #error { position: fixed; inset: 0; display: none; padding: 24px; color: #f2f2f7; font: 16px -apple-system, system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="error"></div>
+<script type="module" src="glyphfall.js"></script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+// Headless check: runs web/glyphfall.js and web/glyphfall.wasm in Node with a fake page and a
+// canvas that records what it is asked to draw, then plays a short scripted session through the
+// same pointer events a phone sends. It catches load errors, traps and broken draw lists; it can't
+// tell you how the game feels. Run: node tools/headless_check.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const web = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
+const W = 390, H = 844;
+
+const calls = [];
+const ctx = new Proxy({}, {
+  get(target, key) {
+    if (key in target) return target[key];
+    return (...args) => { calls.push([key, ...args]); };
+  },
+  set(target, key, value) { target[key] = value; return true; },
+});
+const listeners = {};
+const on = (scope) => (type, fn) => { (listeners[`${scope}:${type}`] ||= []).push(fn); };
+const canvas = {
+  clientWidth: W, clientHeight: H, width: 0, height: 0,
+  getContext: () => ctx,
+  getBoundingClientRect: () => ({ left: 0, top: 0 }),
+  setPointerCapture() {},
+  addEventListener: on('canvas'),
+};
+let errorText = '';
+const errorBox = { style: {}, set textContent(v) { errorText = v; } };
+globalThis.document = {
+  getElementById: (id) => (id === 'game' ? canvas : errorBox),
+  addEventListener: on('document'),
+  hidden: false,
+};
+globalThis.window = { devicePixelRatio: 3, addEventListener: on('window') };
+let frames = [];
+globalThis.requestAnimationFrame = (fn) => { frames.push(fn); };
+globalThis.fetch = async () => {
+  const bytes = fs.readFileSync(path.join(web, 'glyphfall.wasm'));
+  return { ok: true, clone() { return this; }, arrayBuffer: async () => bytes };
+};
+
+let now = 0;
+function runFrames(seconds) {
+  const end = now + seconds * 1000;
+  while (now < end) {
+    now += 1000 / 60;
+    const batch = frames; frames = [];
+    for (const f of batch) f(now);
+    if (errorText) throw new Error(errorText);
+  }
+}
+function fire(type, x, y) {
+  for (const fn of listeners[`canvas:${type}`] || []) {
+    fn({ pointerId: 1, clientX: x, clientY: y, preventDefault() {} });
+  }
+}
+function tap(x, y) { fire('pointerdown', x, y); fire('pointerup', x, y); runFrames(0.05); }
+function draw(points) {
+  fire('pointerdown', ...points[0]);
+  for (const p of points.slice(1)) fire('pointermove', ...p);
+  fire('pointerup', ...points[points.length - 1]);
+  runFrames(0.05);
+}
+function lastFrameTexts() {
+  const texts = [];
+  for (let i = calls.length - 1; i >= 0; i--) {
+    if (calls[i][0] === 'fillRect') break; // CLEAR starts a frame
+    if (calls[i][0] === 'fillText') texts.unshift(calls[i][1]);
+  }
+  return texts;
+}
+function expectText(label, want) {
+  const got = lastFrameTexts();
+  if (!got.includes(want)) throw new Error(`${label}: expected "${want}" on screen, saw ${JSON.stringify(got)}`);
+  console.log(`ok  ${label}: ${JSON.stringify(got)}`);
+}
+function lerp(a, b, steps) {
+  const out = [];
+  for (let i = 0; i <= steps; i++) out.push([a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps]);
+  return out;
+}
+
+const t0 = performance.now();
+await import(pathToFileURL(path.join(web, 'glyphfall.js')).href);
+await new Promise((r) => setTimeout(r, 50));
+if (errorText) throw new Error(errorText);
+console.log(`ok  loaded in ${(performance.now() - t0).toFixed(1)} ms`);
+
+runFrames(0.1);
+expectText('main menu', 'GLYPHFALL');
+const playY = H * 0.55 + 29;
+tap(W / 2, playY);
+runFrames(2);
+const discs = () => {
+  let n = 0;
+  for (let i = calls.length - 1; i >= 0 && calls[i][0] !== 'fillRect'; i--) if (calls[i][0] === 'arc') n++;
+  return n;
+};
+console.log(`ok  playing, circles on screen: ${discs()}`);
+draw(lerp([40, 700], [350, 705], 20));
+draw([...lerp([60, 500], [195, 650], 10), ...lerp([195, 650], [330, 500], 10).slice(1)]);
+expectText('score after a line and a V', String(lastFrameTexts().find((t) => /^\d+$/.test(t))));
+const score = Number(lastFrameTexts().find((t) => /^\d+$/.test(t)));
+if (!(score >= 1)) throw new Error(`expected at least one pop, score is ${score}`);
+console.log(`ok  popped ${score}`);
+
+tap(W - 36, 36);
+expectText('pause screen', 'Paused');
+tap(W / 2, H * 0.42 + 29);
+runFrames(0.2);
+const t1 = performance.now();
+runFrames(12);
+const per = (performance.now() - t1) / (12 * 60);
+expectText('game over after circles reach the bottom', 'Game over');
+console.log(`ok  average frame (wasm + fake canvas) ${per.toFixed(3)} ms`);
+tap(W / 2, H * 0.52 + 29);
+runFrames(0.2);
+tap(W - 36, 36);
+tap(W / 2, H * 0.42 + 74 * 2 + 29);
+expectText('quit to menu', 'Play');
+console.log('all headless checks passed');

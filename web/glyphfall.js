@@ -1,0 +1,179 @@
+// Glyphfall page glue. Everything the game decides (rules, screens, layout, what to draw) happens
+// in glyphfall.wasm, which Blood builds. This file only does what a page must:
+//   1. load the module (it has no imports),
+//   2. pass touches and the screen size in,
+//   3. paint the draw list the module writes each frame (format in game/draw.blood).
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
+const CAPACITY = 1 << 18; // draw list bytes per frame
+
+function fail(message) {
+  const box = document.getElementById('error');
+  box.textContent = message;
+  box.style.display = 'block';
+}
+
+async function load() {
+  const response = await fetch('glyphfall.wasm');
+  if (!response.ok) throw new Error(`glyphfall.wasm: HTTP ${response.status}`);
+  try {
+    return (await WebAssembly.instantiateStreaming(response.clone(), {})).instance;
+  } catch {
+    return (await WebAssembly.instantiate(await response.arrayBuffer(), {})).instance;
+  }
+}
+
+const colors = new Map();
+function css(c) {
+  let s = colors.get(c);
+  if (!s) {
+    s = `rgba(${c >>> 24},${(c >>> 16) & 255},${(c >>> 8) & 255},${(c & 255) / 255})`;
+    colors.set(c, s);
+  }
+  return s;
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+  else ctx.rect(x, y, w, h);
+}
+
+const decoder = new TextDecoder();
+
+function paint(memory, ptr, bytes) {
+  const q = new Int32Array(memory.buffer, ptr, bytes >> 2);
+  const u8 = new Uint8Array(memory.buffer, ptr, bytes);
+  const n = q.length;
+  let i = 0;
+  while (i < n) {
+    switch (q[i]) {
+      case 1: // CLEAR color
+        ctx.fillStyle = css(q[i + 1] >>> 0);
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        i += 2; break;
+      case 2: // DISC x y r color
+        ctx.fillStyle = css(q[i + 4] >>> 0);
+        ctx.beginPath();
+        ctx.arc(q[i + 1] / 4, q[i + 2] / 4, q[i + 3] / 4, 0, Math.PI * 2);
+        ctx.fill();
+        i += 5; break;
+      case 3: // RING x y r width color
+        ctx.strokeStyle = css(q[i + 5] >>> 0);
+        ctx.lineWidth = q[i + 4] / 4;
+        ctx.beginPath();
+        ctx.arc(q[i + 1] / 4, q[i + 2] / 4, q[i + 3] / 4, 0, Math.PI * 2);
+        ctx.stroke();
+        i += 6; break;
+      case 4: { // POLYLINE width color count points
+        const count = q[i + 3];
+        ctx.strokeStyle = css(q[i + 2] >>> 0);
+        ctx.lineWidth = q[i + 1] / 4;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(q[i + 4] / 4, q[i + 5] / 4);
+        for (let k = 1; k < count; k++) ctx.lineTo(q[i + 4 + 2 * k] / 4, q[i + 5 + 2 * k] / 4);
+        ctx.stroke();
+        i += 4 + 2 * count; break;
+      }
+      case 5: // BOX x y w h radius color
+        ctx.fillStyle = css(q[i + 6] >>> 0);
+        roundRect(q[i + 1] / 4, q[i + 2] / 4, q[i + 3] / 4, q[i + 4] / 4, q[i + 5] / 4);
+        ctx.fill();
+        i += 7; break;
+      case 6: { // TEXT x y size color align length bytes
+        const len = q[i + 6];
+        const start = (i + 7) * 4;
+        ctx.fillStyle = css(q[i + 4] >>> 0);
+        ctx.font = `600 ${q[i + 3] / 4}px ${FONT}`;
+        ctx.textAlign = ['center', 'left', 'right'][q[i + 5]] || 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(decoder.decode(u8.subarray(start, start + len)), q[i + 1] / 4, q[i + 2] / 4);
+        i += 7 + ((len + 3) >> 2); break;
+      }
+      case 7: // BOX_OUTLINE x y w h radius width color
+        ctx.strokeStyle = css(q[i + 7] >>> 0);
+        ctx.lineWidth = q[i + 6] / 4;
+        roundRect(q[i + 1] / 4, q[i + 2] / 4, q[i + 3] / 4, q[i + 4] / 4, q[i + 5] / 4);
+        ctx.stroke();
+        i += 8; break;
+      default:
+        return; // unknown opcode: stop rather than misread the rest
+    }
+  }
+}
+
+async function main() {
+  const { exports: e } = await load();
+  if (e.__wasm_call_ctors) e.__wasm_call_ctors();
+
+  let width = 0, height = 0;
+  function fit() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  fit();
+
+  const game = e.gf_new(width, height, (Math.random() * 0xffffffff) >>> 0);
+  if (!game) throw new Error('the game could not start');
+  const out = e.blood_alloc(CAPACITY, 16) >>> 0;
+  if (!out) throw new Error('out of memory');
+
+  window.addEventListener('resize', () => { fit(); e.gf_resize(game, width, height); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) e.gf_hidden(game); });
+
+  // One finger at a time draws; extra fingers are ignored.
+  let active = null;
+  function at(ev) {
+    const r = canvas.getBoundingClientRect();
+    return [ev.clientX - r.left, ev.clientY - r.top];
+  }
+  canvas.addEventListener('pointerdown', (ev) => {
+    if (active !== null) return;
+    active = ev.pointerId;
+    canvas.setPointerCapture(ev.pointerId);
+    e.gf_pointer(game, 0, ...at(ev));
+    ev.preventDefault();
+  });
+  canvas.addEventListener('pointermove', (ev) => {
+    if (ev.pointerId !== active) return;
+    const list = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
+    for (const p of (list.length ? list : [ev])) e.gf_pointer(game, 1, ...at(p));
+    ev.preventDefault();
+  });
+  const end = (kind) => (ev) => {
+    if (ev.pointerId !== active) return;
+    active = null;
+    e.gf_pointer(game, kind, ...at(ev));
+  };
+  canvas.addEventListener('pointerup', end(2));
+  canvas.addEventListener('pointercancel', end(3));
+  // Stop iOS from scrolling, zooming or opening menus on long presses.
+  for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) {
+    document.addEventListener(type, (ev) => ev.preventDefault(), { passive: false });
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.max(0, (now - last) / 1000);
+    last = now;
+    try {
+      const bytes = e.gf_frame(game, dt, out, CAPACITY);
+      paint(e.memory, out, bytes);
+    } catch (err) {
+      fail(`Glyphfall stopped: ${err.message}`);
+      return;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+main().catch((err) => fail(`Glyphfall could not load: ${err.message}`));
