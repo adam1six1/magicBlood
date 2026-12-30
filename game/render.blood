@@ -54,6 +54,17 @@ pub fn draw_field(mut out: [u8], mut pen: Pen, g: Game) {
     let floor: [Pt; 2] = [Pt { x: f.x, y: f.y + f.h }, Pt { x: f.x + f.w, y: f.y + f.h }]
     polyline(mut out, mut pen, ceiling, 2.0, COLOR_BOUND)
     polyline(mut out, mut pen, floor, 2.0, COLOR_BOUND)
+    draw_meter(mut out, mut pen, g, f)
+}
+
+/// The meter: a bar under the floor, as wide as the play area, filled in proportion.
+pub fn draw_meter(mut out: [u8], mut pen: Pen, g: Game, f: Rect) {
+    let bar = Rect { x: f.x, y: f.y + f.h + 12.0, w: f.w, h: 10.0 }
+    box(mut out, mut pen, bar, 5.0, COLOR_BUTTON)
+    if g.meter > 0 {
+        let share = g.meter.to_f32() / METER_MAX.to_f32()
+        box(mut out, mut pen, Rect { w: std.f32.max(bar.w * share, bar.h), ..bar }, 5.0, COLOR_TEXT)
+    }
 }
 
 pub fn draw_score(mut out: [u8], mut pen: Pen, g: Game) {

@@ -19,7 +19,9 @@ pub const FIELD_RATIO: f32 = 1.5
 pub const CIRCLE_RADIUS: f32 = 0.09
 /// Room above the play area for the score and pause button, and below it, in CSS pixels.
 pub const HUD_TOP: f32 = 72.0
-pub const MARGIN_BOTTOM: f32 = 24.0
+pub const MARGIN_BOTTOM: f32 = 40.0
+/// The meter's full value.
+pub const METER_MAX: u64 = 20
 pub const MARGIN_SIDE: f32 = 12.0
 /// Seconds between new circles.
 pub const SPAWN_SECONDS: f32 = 1.5
@@ -91,6 +93,9 @@ pub struct Game {
     press_start: Pt = Pt { x: 0.0, y: 0.0 }
     press_travel: f32 = 0.0
     score: u64 = 0
+    /// The meter under the floor, 0 to `METER_MAX`. Multi-pops fill it (see `meter_gain`);
+    /// nothing spends it yet.
+    meter: u64 = 0
     /// Pops that happened in the latest step, for the sound.
     pops_this_step: u64 = 0
     /// Button presses since the last frame was drawn, for the click sound.
@@ -213,6 +218,7 @@ pub fn start_run(mut g: Game) {
     g.stroke.clear()
     g.pressing = false
     g.score = 0
+    g.meter = 0
     g.pops_this_step = 0
     g.pop_pitches.clear()
     g.spawn_timer = 0.0
@@ -333,6 +339,20 @@ pub fn chain_pitch(n: u64) -> f32 {
     std.f32.exp2(n.to_f32() * CHAIN_PITCH_SEMITONES / 12.0)
 }
 
+/// What popping `n` circles with one stroke adds to the meter: 2 give 1, 3 give 2, 4 give 4,
+/// doubling each time (2^(n-2)). A single pop adds nothing.
+pub fn meter_gain(n: u64) -> u64 {
+    if n < 2 { return 0 }
+    let gain: u64 = 1
+    for _ in 0..std.num.min(n - 2, 10) { gain = gain * 2 }
+    gain
+}
+
+/// Adds to the meter, keeping it at most `METER_MAX` (the rest is lost).
+pub fn fill_meter(mut g: Game, amount: u64) {
+    g.meter = std.num.min(g.meter + amount, METER_MAX)
+}
+
 /// Stops every poppable circle showing `glyph` and lines them up to pop one at a time,
 /// `STAGGER_SECONDS` apart, lowest first.
 pub fn pop_all(mut g: Game, glyph: u64) {
@@ -351,15 +371,18 @@ pub fn pop_all(mut g: Game, glyph: u64) {
         }
         ranks.push(rank)
     }
+    let matched: u64 = 0
     let i: u64 = 0
     for c in mut g.circles {
         if c.glyph == glyph && !c.dying && c.poppable() {
+            matched += 1
             c.dying = true
             c.chain = ranks[i]
             c.timer = ranks[i].to_f32() * STAGGER_SECONDS
         }
         i += 1
     }
+    fill_meter(mut g, meter_gain(matched))
 }
 
 // ── Time ──────────────────────────────────────────────────────────────────────────────────────

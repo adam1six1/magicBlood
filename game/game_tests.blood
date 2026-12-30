@@ -422,3 +422,42 @@ test "a peaked stroke pops upside-down Vs and not Vs" {
     assert g.circles.len() == 1
     assert g.circles[0].glyph == GLYPH_V
 }
+
+test "the meter gain doubles with each extra circle" {
+    assert meter_gain(1) == 0
+    assert meter_gain(2) == 1
+    assert meter_gain(3) == 2
+    assert meter_gain(4) == 4
+    assert meter_gain(5) == 8
+    assert meter_gain(6) == 16
+}
+
+priv fn pop_n(mut g: Game, n: u64) {
+    for i in 0..n {
+        g.circles.push(Circle { x: 0.1 + i.to_f32() * 0.1, y: 0.5, glyph: GLYPH_VLINE })
+    }
+    pop_all(mut g, GLYPH_VLINE)
+    for _ in 0..40 { step(mut g, 0.05) }
+}
+
+test "multi-pops fill the meter, capped at 20, empty on retry" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.spawn_timer = 1000.0
+    pop_n(mut g, 1)
+    assert g.meter == 0
+    pop_n(mut g, 3)
+    assert g.meter == 2
+    pop_n(mut g, 4)
+    assert g.meter == 6
+    pop_n(mut g, 6)
+    assert g.meter == METER_MAX
+    start_run(mut g)
+    assert g.meter == 0
+}
+
+test "the meter sits under the floor" {
+    let g = Game.new(390.0, 664.0, 7)
+    let f = field(g)
+    assert f.y + f.h + 12.0 + 10.0 <= 664.0
+}
