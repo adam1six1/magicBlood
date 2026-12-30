@@ -29,13 +29,116 @@ test "Play starts a run" {
 test "a drawn line pops only line circles" {
     let g = Game.new(390.0, 844.0, 7)
     start_run(mut g)
-    g.circles.push(Circle { x: 100.0, y: 200.0, glyph: GLYPH_LINE })
-    g.circles.push(Circle { x: 200.0, y: 300.0, glyph: GLYPH_V })
-    g.circles.push(Circle { x: 300.0, y: 250.0, glyph: GLYPH_LINE })
+    g.spawn_timer = 100.0
+    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_LINE })
+    g.circles.push(Circle { x: 0.5, y: 0.5, glyph: GLYPH_V })
+    g.circles.push(Circle { x: 0.8, y: 0.4, glyph: GLYPH_LINE })
     swipe(mut g, Pt { x: 60.0, y: 600.0 }, Pt { x: 300.0, y: 610.0 })
+    for _ in 0..30 { step(mut g, 0.02) }
     assert g.score == 2
     assert g.circles.len() == 1
     assert g.circles[0].glyph == GLYPH_V
+}
+
+test "matched circles stop and pop lowest first, 0.2 s apart" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.spawn_timer = 100.0
+    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_LINE })
+    g.circles.push(Circle { x: 0.5, y: 0.9, glyph: GLYPH_LINE })
+    g.circles.push(Circle { x: 0.8, y: 0.6, glyph: GLYPH_LINE })
+    pop_all(mut g, GLYPH_LINE)
+    step(mut g, 0.01)
+    assert g.score == 1
+    assert g.pops_this_step == 1
+    assert g.pops[0].y == 0.9
+    // The others have stopped where they were.
+    assert g.circles.len() == 2
+    assert g.circles[0].y == 0.3
+    // Steps are at most 0.05 s each.
+    for _ in 0..2 { step(mut g, 0.05) }
+    assert g.score == 1
+    for _ in 0..2 { step(mut g, 0.05) }
+    assert g.score == 2
+    assert g.pops[1].y == 0.6
+    for _ in 0..4 { step(mut g, 0.05) }
+    assert g.score == 3
+    assert g.circles.is_empty()
+}
+
+test "other circles keep falling during a stagger" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.spawn_timer = 100.0
+    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_LINE })
+    g.circles.push(Circle { x: 0.5, y: 0.4, glyph: GLYPH_LINE })
+    g.circles.push(Circle { x: 0.8, y: 0.5, glyph: GLYPH_V })
+    pop_all(mut g, GLYPH_LINE)
+    step(mut g, 0.05)
+    assert g.circles[1].glyph == GLYPH_V
+    assert g.circles[1].y > 0.5
+}
+
+test "a stopped circle can't hit the floor" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.spawn_timer = 100.0
+    g.circles.push(Circle { x: 0.5, y: FIELD_RATIO - CIRCLE_RADIUS - 0.001, glyph: GLYPH_V, dying: true, timer: 0.4 })
+    step(mut g, 0.05)
+    assert g.screen == SCREEN_PLAY
+}
+
+priv fn seconds_to_lose(w: f32, h: f32) -> u64 {
+    let g = Game.new(w, h, 7)
+    start_run(mut g)
+    loop (frames: u64 = 0) {
+        if g.screen == SCREEN_OVER || frames > 100000 { break frames }
+        step(mut g, 0.01)
+        continue(frames + 1)
+    }
+}
+
+test "the drop takes the same time on any screen" {
+    let small = seconds_to_lose(375.0, 560.0)
+    assert small == seconds_to_lose(430.0, 932.0)
+    assert small == seconds_to_lose(1200.0, 700.0)
+    assert small >= 690 && small <= 710
+}
+
+test "the play area keeps its shape and sits between the score and the bottom" {
+    let tall = field(Game.new(430.0, 932.0, 1))
+    assert tall.h == tall.w * FIELD_RATIO
+    assert tall.y >= HUD_TOP
+    assert tall.y + tall.h <= 932.0 - MARGIN_BOTTOM
+    let short = field(Game.new(390.0, 600.0, 1))
+    assert short.h == short.w * FIELD_RATIO
+    assert short.x > 0.0
+}
+
+test "each pop asks for one pop sound" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.spawn_timer = 100.0
+    g.circles.push(Circle { x: 0.5, y: 0.5, glyph: GLYPH_V, dying: true, timer: 0.0 })
+    step(mut g, 0.01)
+    let buf: [u8; 8192] = [0u8; 8192]
+    let n = render(mut buf, g)
+    assert n > 16
+    // The sound comes right after the clear command.
+    assert buf[8] == 8
+    assert buf[12] == 1
+    assert buf[16] != 8
+}
+
+test "the pop sound is short and stays in range" {
+    let buf: [f32; 8000] = [0.0; 8000]
+    let n = synth_pop(48000.0, mut buf)
+    assert n == sound_len(SOUND_POP, 48000.0)
+    assert n > 4000 && n < 5000
+    for i in 0..n {
+        assert buf[i] >= -1.0 && buf[i] <= 1.0
+    }
+    assert sound_len(99, 48000.0) == 0
 }
 
 test "a circle reaching the bottom ends the run" {

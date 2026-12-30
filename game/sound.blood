@@ -1,0 +1,36 @@
+/// Sounds, made in code: no sound files. The page asks for a sound's samples once, at the
+/// audio rate its device uses, and plays them whenever a frame's draw list asks.
+namespace magicblood
+
+pub const SOUND_POP: u64 = 1
+
+/// Seconds the pop lasts.
+pub const POP_SOUND_SECONDS: f32 = 0.09
+
+/// How many samples `id` needs at `rate` samples per second (0 for an unknown sound).
+pub fn sound_len(id: u64, rate: f32) -> u64 {
+    if id != SOUND_POP || rate < 8000.0 || rate > 384000.0 { return 0 }
+    (POP_SOUND_SECONDS * rate).to_u64() + 1
+}
+
+/// A short pop: a quick downward pitch sweep with a fast attack and decay, plus a tiny click
+/// at the start. Writes up to `out.len()` samples in `-1.0..1.0` and returns how many it wrote.
+@overflow(wrap)
+pub fn synth_pop(rate: f32, mut out: [f32]) -> u64 {
+    let n = std.num.min(sound_len(SOUND_POP, rate), out.len())
+    let phase: f32 = 0.0
+    let noise: u32 = 0x1234567
+    for i in 0..n {
+        let t = i.to_f32() / rate
+        let freq = 260.0 + 640.0 * std.f32.exp(-t * 45.0)
+        phase += std.f32.TAU * freq / rate
+        if phase > std.f32.TAU { phase -= std.f32.TAU }
+        let attack = 1.0 - std.f32.exp(-t * 2000.0)
+        let body = std.f32.sin(phase) * attack * std.f32.exp(-t * 38.0)
+        noise = noise * 1664525 + 1013904223
+        let white = (noise >> 8).to_f32() / 8388608.0 - 1.0
+        let click = white * 0.25 * std.f32.exp(-t * 900.0)
+        out[i] = std.f32.clamp((body + click) * 0.6, -1.0, 1.0)
+    }
+    n
+}

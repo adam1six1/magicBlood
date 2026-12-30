@@ -33,7 +33,20 @@ globalThis.document = {
   addEventListener: on('document'),
   hidden: false,
 };
-globalThis.window = { devicePixelRatio: 3, addEventListener: on('window') };
+let soundsPlayed = 0;
+let soundSamples = null;
+class FakeAudioContext {
+  constructor() { this.state = 'suspended'; this.sampleRate = 48000; this.destination = {}; }
+  resume() { this.state = 'running'; return Promise.resolve(); }
+  createBuffer(channels, length, rate) {
+    const data = new Float32Array(length);
+    return { length, sampleRate: rate, getChannelData: () => data };
+  }
+  createBufferSource() {
+    return { connect() {}, start() { soundsPlayed++; soundSamples = this.buffer.getChannelData(0); } };
+  }
+}
+globalThis.window = { devicePixelRatio: 3, addEventListener: on('window'), AudioContext: FakeAudioContext };
 let frames = [];
 globalThis.requestAnimationFrame = (fn) => { frames.push(fn); };
 globalThis.fetch = async () => {
@@ -105,6 +118,14 @@ expectText('score after a line and a V', String(lastFrameTexts().find((t) => /^\
 const score = Number(lastFrameTexts().find((t) => /^\d+$/.test(t)));
 if (!(score >= 1)) throw new Error(`expected at least one pop, score is ${score}`);
 console.log(`ok  popped ${score}`);
+runFrames(1);
+const settled = Number(lastFrameTexts().find((t) => /^\d+$/.test(t)));
+if (soundsPlayed !== settled) throw new Error(`expected one pop sound per pop: ${soundsPlayed} sounds, score ${settled}`);
+const peak = soundSamples.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+if (!(soundSamples.length > 4000 && peak > 0.1 && peak <= 1)) throw new Error(`pop sound looks wrong: ${soundSamples.length} samples, peak ${peak}`);
+console.log(`ok  ${soundsPlayed} pop sounds, ${soundSamples.length} samples each, peak ${peak.toFixed(2)}`);
+const lines = calls.filter((c) => c[0] === 'moveTo').length;
+if (!lines) throw new Error('no ceiling or floor lines drawn');
 
 tap(W - 36, 36);
 expectText('pause screen', 'Paused');

@@ -1,10 +1,10 @@
 /// Turning the game state into a draw list.
 namespace magicblood
 
-pub fn draw_glyph(mut out: [u8], mut pen: Pen, c: Circle, r: f32) {
+pub fn draw_glyph(mut out: [u8], mut pen: Pen, glyph: u64, c: Pt, r: f32) {
     let s = r * 0.5
     let width = std.f32.max(r * 0.16, 4.0)
-    if c.glyph == GLYPH_LINE {
+    if glyph == GLYPH_LINE {
         let pts: [Pt; 2] = [Pt { x: c.x - s, y: c.y }, Pt { x: c.x + s, y: c.y }]
         polyline(mut out, mut pen, pts, width, COLOR_GLYPH)
     } else {
@@ -24,15 +24,22 @@ pub fn draw_button(mut out: [u8], mut pen: Pen, b: Rect, label: str) {
 }
 
 pub fn draw_field(mut out: [u8], mut pen: Pen, g: Game) {
-    let r = radius(g)
+    let f = field(g)
+    let r = CIRCLE_RADIUS * f.w
+    let ceiling: [Pt; 2] = [Pt { x: f.x, y: f.y }, Pt { x: f.x + f.w, y: f.y }]
+    let floor: [Pt; 2] = [Pt { x: f.x, y: f.y + f.h }, Pt { x: f.x + f.w, y: f.y + f.h }]
+    polyline(mut out, mut pen, ceiling, 2.0, COLOR_BOUND)
+    polyline(mut out, mut pen, floor, 2.0, COLOR_BOUND)
     for c in g.circles {
-        disc(mut out, mut pen, c.x, c.y, r, circle_color(c.glyph))
-        draw_glyph(mut out, mut pen, c, r)
+        let p = on_screen(f, c.x, c.y)
+        disc(mut out, mut pen, p.x, p.y, r, circle_color(c.glyph))
+        draw_glyph(mut out, mut pen, c.glyph, p, r)
     }
     for p in g.pops {
         let t = p.age / POP_SECONDS
         let alpha = std.f32.clamp((1.0 - t) * 255.0, 0.0, 255.0).to_u64()
-        ring(mut out, mut pen, p.x, p.y, r * (1.0 + 0.6 * t), 4.0, (p.color & 0xffffff00) | alpha)
+        let at = on_screen(f, p.x, p.y)
+        ring(mut out, mut pen, at.x, at.y, r * (1.0 + 0.6 * t), 4.0, (p.color & 0xffffff00) | alpha)
     }
 }
 
@@ -63,6 +70,9 @@ pub fn shade(mut out: [u8], mut pen: Pen, g: Game) {
 pub fn render(mut out: [u8], g: Game) -> u64 {
     let pen = Pen {}
     clear(mut out, mut pen, COLOR_BG)
+    for _ in 0..g.pops_this_step {
+        sound(mut out, mut pen, SOUND_POP)
+    }
     let mid = g.w * 0.5
     if g.screen == SCREEN_MENU {
         text(mut out, mut pen, mid, g.h * 0.3, std.f32.min(g.w * 0.11, 56.0), COLOR_TEXT, ALIGN_CENTER, "MAGIC BLOOD")

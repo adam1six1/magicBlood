@@ -55,6 +55,19 @@ pub fn mb_frame(handle: u64, dt: f32, mut out: [u8]) -> u32 {
     used.to_u32()
 }
 
+/// How many samples sound `id` needs at `rate` samples per second.
+@export("mb_sound_len")
+pub fn mb_sound_len(id: u32, rate: f32) -> u32 {
+    sound_len(id.to_u64(), rate).to_u32()
+}
+
+/// Writes sound `id`'s samples at `rate` into `out` and returns how many it wrote.
+@export("mb_sound")
+pub fn mb_sound(id: u32, rate: f32, mut out: [f32]) -> u32 {
+    if id.to_u64() != SOUND_POP { return 0 }
+    synth_pop(rate, mut out).to_u32()
+}
+
 /// Keep-alive anchor: building from this root keeps every export in the module.
 @export("mb_root")
 pub fn root(flag: u32) -> u32 {
@@ -65,6 +78,9 @@ pub fn root(flag: u32) -> u32 {
         mb_hidden(h)
         let buf: [u8; 4] = [0u8, 0u8, 0u8, 0u8]
         let _ = mb_frame(h, 0.016, mut buf)
+        let samples: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+        let _ = mb_sound_len(1, 48000.0)
+        let _ = mb_sound(1, 48000.0, mut samples)
     }
     flag
 }

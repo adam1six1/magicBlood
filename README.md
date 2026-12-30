@@ -2,7 +2,7 @@
 
 A small endless game for phone browsers, written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly.
 
-Circles fall from the top of the screen, each showing a symbol: a line or a V. Draw that symbol anywhere on the screen and every circle showing it pops. If one circle reaches the bottom, the run is over. Your score is how many circles you popped.
+Circles fall from the ceiling, each showing a symbol: a line or a V. Draw that symbol anywhere on the screen and every circle showing it stops, then pops one at a time, lowest first, with a pop sound. If a circle reaches the floor, the run is over. Your score is how many circles you popped. The play area has the same shape on every phone, so a circle always takes the same time to fall.
 
 - **Main menu:** Play.
 - **Pause** (top-right button): Resume, Retry, Quit to menu.

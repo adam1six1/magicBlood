@@ -6,8 +6,18 @@ pub const SCREEN_PLAY: u64 = 1
 pub const SCREEN_PAUSED: u64 = 2
 pub const SCREEN_OVER: u64 = 3
 
-/// Seconds a circle takes to fall from the top edge to the bottom edge.
+/// Seconds a circle takes to fall from the ceiling to the floor.
 pub const FALL_SECONDS: f32 = 7.0
+/// Seconds between the pops of circles that one stroke matched together.
+pub const STAGGER_SECONDS: f32 = 0.2
+/// The play area's height divided by its width. It keeps this shape on every screen.
+pub const FIELD_RATIO: f32 = 1.5
+/// A circle's radius as a share of the play area's width.
+pub const CIRCLE_RADIUS: f32 = 0.09
+/// Room above the play area for the score and pause button, and below it, in CSS pixels.
+pub const HUD_TOP: f32 = 72.0
+pub const MARGIN_BOTTOM: f32 = 24.0
+pub const MARGIN_SIDE: f32 = 12.0
 /// Seconds between new circles.
 pub const SPAWN_SECONDS: f32 = 1.5
 /// Seconds a popped circle's ring stays on screen.
@@ -27,6 +37,7 @@ pub const COLOR_TRAIL: u64 = 0xffffffcc
 pub const COLOR_BUTTON: u64 = 0x2a2d3dff
 pub const COLOR_BUTTON_EDGE: u64 = 0x4a4e66ff
 pub const COLOR_SHADE: u64 = 0x0b0c12d0
+pub const COLOR_BOUND: u64 = 0x3d4157ff
 
 pub const BUTTON_NONE: u64 = 0
 pub const BUTTON_PLAY: u64 = 1
@@ -42,8 +53,11 @@ pub fn Rect.contains(r: Rect, p: Pt) -> bool {
     p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h
 }
 
+/// A falling circle. `x` and `y` are its center in play-area units, where the area is 1 wide and
+/// `FIELD_RATIO` tall, measured from its top-left corner (the ceiling). A matched circle stops
+/// (`dying`) and pops when `timer` runs out.
 @derive(Copy, Eq, Show)
-pub struct Circle { x: f32, y: f32, glyph: u64 }
+pub struct Circle { x: f32, y: f32, glyph: u64, dying: bool = false, timer: f32 = 0.0 }
 
 @derive(Copy, Eq, Show)
 pub struct Pop { x: f32, y: f32, age: f32, color: u64 }
@@ -59,6 +73,8 @@ pub struct Game {
     press_start: Pt = Pt { x: 0.0, y: 0.0 }
     press_travel: f32 = 0.0
     score: u64 = 0
+    /// Pops that happened in the latest step, for the sound.
+    pops_this_step: u64 = 0
     spawn_timer: f32 = 0.0
     rng: u64 = 0x9e3779b97f4a7c15
 }
@@ -86,12 +102,24 @@ pub fn next_unit(mut g: Game) -> f32 {
 
 // ── Layout ────────────────────────────────────────────────────────────────────────────────────
 
-pub fn radius(g: Game) -> f32 {
-    std.f32.clamp(g.w * 0.09, 26.0, 52.0)
+/// The play area on screen: the ceiling is its top edge and the floor its bottom edge. It keeps
+/// the same shape on every screen, centered, with empty margins on taller (or wider) screens.
+pub fn field(g: Game) -> Rect {
+    let avail_w = std.f32.max(g.w - 2.0 * MARGIN_SIDE, 50.0)
+    let avail_h = std.f32.max(g.h - HUD_TOP - MARGIN_BOTTOM, 50.0)
+    let fw = std.f32.min(avail_w, avail_h / FIELD_RATIO)
+    let fh = fw * FIELD_RATIO
+    Rect { x: (g.w - fw) * 0.5, y: HUD_TOP + (avail_h - fh) * 0.5, w: fw, h: fh }
 }
 
-pub fn fall_speed(g: Game) -> f32 {
-    g.h / FALL_SECONDS
+/// Play-area units fallen per second.
+pub fn fall_speed() -> f32 {
+    (FIELD_RATIO - 2.0 * CIRCLE_RADIUS) / FALL_SECONDS
+}
+
+/// A circle's center on screen.
+pub fn on_screen(f: Rect, x: f32, y: f32) -> Pt {
+    Pt { x: f.x + x * f.w, y: f.y + y * f.w }
 }
 
 pub fn pause_rect(g: Game) -> Rect {
@@ -136,6 +164,7 @@ pub fn start_run(mut g: Game) {
     g.stroke.clear()
     g.pressing = false
     g.score = 0
+    g.pops_this_step = 0
     g.spawn_timer = 0.0
     g.screen = SCREEN_PLAY
 }
@@ -163,12 +192,6 @@ pub fn press_button(mut g: Game, b: u64) {
 }
 
 pub fn resize(mut g: Game, w: f32, h: f32) {
-    let sx = if g.w > 0.0 { w / g.w } else { 1.0 }
-    let sy = if g.h > 0.0 { h / g.h } else { 1.0 }
-    for c in mut g.circles {
-        c.x = c.x * sx
-        c.y = c.y * sy
-    }
     g.w = std.f32.max(w, 100.0)
     g.h = std.f32.max(h, 100.0)
 }
@@ -225,34 +248,47 @@ pub fn circle_color(glyph: u64) -> u64 {
     if glyph == GLYPH_LINE { COLOR_LINE_CIRCLE } else { COLOR_V_CIRCLE }
 }
 
-/// Pops every circle showing `glyph`.
+/// Stops every falling circle showing `glyph` and lines them up to pop one at a time,
+/// `STAGGER_SECONDS` apart, lowest first.
 pub fn pop_all(mut g: Game, glyph: u64) {
-    let kept: Vec<Circle> = []
-    for c in g.circles {
-        if c.glyph == glyph {
-            g.pops.push(Pop { x: c.x, y: c.y, age: 0.0, color: circle_color(c.glyph) })
-            g.score += 1
-        } else {
-            kept.push(c)
+    let n = g.circles.len()
+    let ranks: Vec<u64> = []
+    for i in 0..n {
+        let c = g.circles[i]
+        let rank: u64 = 0
+        if c.glyph == glyph && !c.dying {
+            for j in 0..n {
+                let o = g.circles[j]
+                if j != i && o.glyph == glyph && !o.dying && (o.y > c.y || (o.y == c.y && j < i)) {
+                    rank += 1
+                }
+            }
         }
+        ranks.push(rank)
     }
-    g.circles = kept
+    let i: u64 = 0
+    for c in mut g.circles {
+        if c.glyph == glyph && !c.dying {
+            c.dying = true
+            c.timer = ranks[i].to_f32() * STAGGER_SECONDS
+        }
+        i += 1
+    }
 }
 
 // ── Time ──────────────────────────────────────────────────────────────────────────────────────
 
 pub fn spawn(mut g: Game) {
-    let r = radius(g)
-    let left = r + 10.0
-    let span = std.f32.max(g.w - 2.0 * left, 1.0)
-    let x = left + next_unit(mut g) * span
+    let left = CIRCLE_RADIUS + 0.02
+    let x = left + next_unit(mut g) * (1.0 - 2.0 * left)
     let glyph = if next_unit(mut g) < 0.5 { GLYPH_LINE } else { GLYPH_V }
-    g.circles.push(Circle { x: x, y: -r, glyph: glyph })
+    g.circles.push(Circle { x: x, y: CIRCLE_RADIUS, glyph: glyph })
 }
 
 pub fn step(mut g: Game, dt_in: f32) {
     // A long gap (a hidden tab, a slow frame) never skips the player past a circle.
     let dt = std.f32.clamp(dt_in, 0.0, 0.05)
+    g.pops_this_step = 0
     let aged: Vec<Pop> = []
     for p in g.pops {
         if p.age + dt < POP_SECONDS { aged.push(Pop { age: p.age + dt, ..p }) }
@@ -265,13 +301,26 @@ pub fn step(mut g: Game, dt_in: f32) {
         spawn(mut g)
         g.spawn_timer += SPAWN_SECONDS
     }
-    let dy = fall_speed(g) * dt
-    let r = radius(g)
+    let dy = fall_speed() * dt
     let lost = false
-    for c in mut g.circles {
-        c.y += dy
-        if c.y + r >= g.h { lost = true }
+    let kept: Vec<Circle> = []
+    for c in g.circles {
+        if c.dying {
+            // Stopped circles wait for their turn to pop and can't reach the floor.
+            if c.timer - dt <= 0.0 {
+                g.pops.push(Pop { x: c.x, y: c.y, age: 0.0, color: circle_color(c.glyph) })
+                g.score += 1
+                g.pops_this_step += 1
+            } else {
+                kept.push(Circle { timer: c.timer - dt, ..c })
+            }
+        } else {
+            let moved = Circle { y: c.y + dy, ..c }
+            if moved.y + CIRCLE_RADIUS >= FIELD_RATIO { lost = true }
+            kept.push(moved)
+        }
     }
+    g.circles = kept
     if lost {
         g.stroke.clear()
         g.pressing = false

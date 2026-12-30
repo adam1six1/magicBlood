@@ -2,7 +2,8 @@
 // in magicblood.wasm, which Blood builds. This file only does what a page must:
 //   1. load the module (it has no imports),
 //   2. pass touches and the screen size in,
-//   3. paint the draw list the module writes each frame (format in game/draw.blood).
+//   3. paint the draw list the module writes each frame (format in game/draw.blood),
+//   4. play the sounds the draw list asks for. Blood makes the samples (game/sound.blood).
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -43,7 +44,11 @@ function roundRect(x, y, w, h, r) {
 
 const decoder = new TextDecoder();
 
+// Sound ids the latest frame asked for; played after painting.
+const sounds = [];
+
 function paint(memory, ptr, bytes) {
+  sounds.length = 0;
   const q = new Int32Array(memory.buffer, ptr, bytes >> 2);
   const u8 = new Uint8Array(memory.buffer, ptr, bytes);
   const n = q.length;
@@ -100,9 +105,51 @@ function paint(memory, ptr, bytes) {
         roundRect(q[i + 1] / 4, q[i + 2] / 4, q[i + 3] / 4, q[i + 4] / 4, q[i + 5] / 4);
         ctx.stroke();
         i += 8; break;
+      case 8: // SOUND id
+        sounds.push(q[i + 1]);
+        i += 2; break;
       default:
         return; // unknown opcode: stop rather than misread the rest
     }
+  }
+}
+
+// Web Audio. iPhones only allow sound after a tap, so the first tap (Play) switches it on.
+let audio = null;
+const soundBuffers = new Map();
+
+function unlockAudio() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  if (!audio) audio = new Ctx();
+  if (audio.state !== 'running') audio.resume();
+}
+
+function soundBuffer(e, id) {
+  let buffer = soundBuffers.get(id);
+  if (buffer) return buffer;
+  const rate = audio.sampleRate;
+  const count = e.mb_sound_len(id, rate);
+  if (!count) return null;
+  const ptr = e.blood_alloc(count * 4, 16) >>> 0;
+  if (!ptr) return null;
+  const written = e.mb_sound(id, rate, ptr, count);
+  buffer = audio.createBuffer(1, Math.max(written, 1), rate);
+  buffer.getChannelData(0).set(new Float32Array(e.memory.buffer, ptr, written));
+  e.blood_free(ptr, count * 4);
+  soundBuffers.set(id, buffer);
+  return buffer;
+}
+
+function playSounds(e) {
+  if (!audio || audio.state !== 'running') return;
+  for (const id of sounds) {
+    const buffer = soundBuffer(e, id);
+    if (!buffer) continue;
+    const source = audio.createBufferSource();
+    source.buffer = buffer;
+    source.connect(audio.destination);
+    source.start();
   }
 }
 
@@ -151,6 +198,7 @@ async function main() {
   const end = (kind) => (ev) => {
     if (ev.pointerId !== active) return;
     active = null;
+    if (kind === 2) unlockAudio();
     e.mb_pointer(game, kind, ...at(ev));
   };
   canvas.addEventListener('pointerup', end(2));
@@ -167,6 +215,7 @@ async function main() {
     try {
       const bytes = e.mb_frame(game, dt, out, CAPACITY);
       paint(e.memory, out, bytes);
+      playSounds(e);
     } catch (err) {
       fail(`Magic Blood stopped: ${err.message}`);
       return;
