@@ -11,7 +11,8 @@
 ///   5 BOX          x y w h radius color
 ///   6 TEXT         x y size color align byte_count bytes... (padded to a 4-byte boundary)
 ///   7 BOX_OUTLINE  x y w h radius width color
-///   8 SOUND        sound id (see `sound.blood`); played once, when the frame is painted
+///   8 SOUND        id pitch; plays sound `id` (see `sound.blood`) once, at `pitch` thousandths
+///                  of its normal speed (1000 = normal; higher is higher and a little shorter)
 ///   9 RELOAD       reload the page from the server, skipping cached copies
 namespace magicblood
 
@@ -142,10 +143,11 @@ pub fn text(mut out: [u8], mut pen: Pen, x: f32, y: f32, size: f32, color: u64, 
     pen.n = pen.n + len + pad
 }
 
-pub fn sound(mut out: [u8], mut pen: Pen, id: u64) {
-    if !fits(out, mut pen, 2) { return }
+pub fn sound(mut out: [u8], mut pen: Pen, id: u64, pitch: f32) {
+    if !fits(out, mut pen, 3) { return }
     word(mut out, mut pen, OP_SOUND)
     word(mut out, mut pen, id)
+    word(mut out, mut pen, std.f32.round(std.f32.clamp(pitch, 0.25, 4.0) * 1000.0).to_u64())
 }
 
 pub fn reload(mut out: [u8], mut pen: Pen) {

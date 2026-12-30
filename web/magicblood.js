@@ -115,9 +115,9 @@ function paint(memory, ptr, bytes) {
         roundRect(q[i + 1] / 4, q[i + 2] / 4, q[i + 3] / 4, q[i + 4] / 4, q[i + 5] / 4);
         ctx.stroke();
         i += 8; break;
-      case 8: // SOUND id
-        sounds.push(q[i + 1]);
-        i += 2; break;
+      case 8: // SOUND id pitch
+        sounds.push([q[i + 1], q[i + 2] / 1000]);
+        i += 3; break;
       case 9: // RELOAD
         reloadAsked = true;
         i += 1; break;
@@ -156,11 +156,12 @@ function soundBuffer(e, id) {
 
 function playSounds(e) {
   if (!audio || audio.state !== 'running') return;
-  for (const id of sounds) {
+  for (const [id, pitch] of sounds) {
     const buffer = soundBuffer(e, id);
     if (!buffer) continue;
     const source = audio.createBufferSource();
     source.buffer = buffer;
+    source.playbackRate.value = pitch;
     source.connect(audio.destination);
     source.start();
   }

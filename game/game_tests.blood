@@ -126,10 +126,11 @@ test "each pop asks for one pop sound" {
     let buf: [u8; 8192] = [0u8; 8192]
     let n = render(mut buf, g)
     assert n > 16
-    // The sound comes right after the clear command.
+    // The sound comes right after the clear command, at normal pitch (1000 = 0x03e8).
     assert buf[8] == 8
     assert buf[12] == 1
-    assert buf[16] != 8
+    assert buf[16] == 0xe8 && buf[17] == 0x03
+    assert buf[20] != 8
 }
 
 test "the pop sound is short and stays in range" {
@@ -279,4 +280,28 @@ test "new circles start hidden above the ceiling" {
     spawn(mut g)
     assert g.circles[0].y + CIRCLE_RADIUS <= 0.0
     assert !g.circles[0].poppable()
+}
+
+test "each pop in a chain is a semitone higher, and a new stroke starts over" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.spawn_timer = 100.0
+    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_V })
+    g.circles.push(Circle { x: 0.5, y: 0.9, glyph: GLYPH_V })
+    g.circles.push(Circle { x: 0.8, y: 0.6, glyph: GLYPH_V })
+    pop_all(mut g, GLYPH_V)
+    let heard: Vec<f32> = []
+    for _ in 0..10 {
+        step(mut g, 0.05)
+        for p in g.pop_pitches { heard.push(p) }
+    }
+    assert heard.len() == 3
+    assert heard[0] == 1.0
+    assert heard[1] > 1.05 && heard[1] < 1.07
+    assert heard[2] > heard[1]
+    g.circles.push(Circle { x: 0.5, y: 0.5, glyph: GLYPH_V })
+    pop_all(mut g, GLYPH_V)
+    step(mut g, 0.05)
+    assert g.pop_pitches.len() == 1
+    assert g.pop_pitches[0] == 1.0
 }

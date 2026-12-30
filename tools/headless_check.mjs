@@ -43,7 +43,7 @@ class FakeAudioContext {
     return { length, sampleRate: rate, getChannelData: () => data };
   }
   createBufferSource() {
-    return { connect() {}, start() { soundsPlayed++; soundSamples = this.buffer.getChannelData(0); } };
+    return { playbackRate: { value: 1 }, connect() {}, start() { soundsPlayed++; soundSamples = this.buffer.getChannelData(0); } };
   }
 }
 globalThis.window = { devicePixelRatio: 3, addEventListener: on('window'), AudioContext: FakeAudioContext };

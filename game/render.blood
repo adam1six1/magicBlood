@@ -81,8 +81,8 @@ pub fn shade(mut out: [u8], mut pen: Pen, g: Game) {
 pub fn render(mut out: [u8], g: Game) -> u64 {
     let pen = Pen {}
     clear(mut out, mut pen, COLOR_BG)
-    for _ in 0..g.pops_this_step {
-        sound(mut out, mut pen, SOUND_POP)
+    for pitch in g.pop_pitches {
+        sound(mut out, mut pen, SOUND_POP, pitch)
     }
     let mid = g.w * 0.5
     if g.screen == SCREEN_MENU {

@@ -10,6 +10,8 @@ pub const SCREEN_OVER: u64 = 3
 pub const FALL_SECONDS: f32 = 7.0
 /// Seconds between the pops of circles that one stroke matched together.
 pub const STAGGER_SECONDS: f32 = 0.1
+/// How many semitones each pop in a staggered chain rises above the one before.
+pub const CHAIN_PITCH_SEMITONES: f32 = 1.0
 /// The play area's height divided by its width. It keeps this shape on every screen.
 pub const FIELD_RATIO: f32 = 1.5
 /// A circle's radius as a share of the play area's width.
@@ -61,7 +63,7 @@ pub fn Rect.contains(r: Rect, p: Pt) -> bool {
 /// `FIELD_RATIO` tall, measured from its top-left corner (the ceiling). A matched circle stops
 /// (`dying`) and pops when `timer` runs out.
 @derive(Copy, Eq, Show)
-pub struct Circle { x: f32, y: f32, glyph: u64, dying: bool = false, timer: f32 = 0.0 }
+pub struct Circle { x: f32, y: f32, glyph: u64, dying: bool = false, timer: f32 = 0.0, chain: u64 = 0 }
 
 @derive(Copy, Eq, Show)
 pub struct Pop { x: f32, y: f32, age: f32, color: u64 }
@@ -84,6 +86,8 @@ pub struct Game {
     score: u64 = 0
     /// Pops that happened in the latest step, for the sound.
     pops_this_step: u64 = 0
+    /// The pitch of each of those pops (1.0 = normal), in order.
+    pop_pitches: Vec<f32> = []
     spawn_timer: f32 = 0.0
     rng: u64 = 0x9e3779b97f4a7c15
     /// Which build is running, as the page reports it; shown on the main menu.
@@ -186,6 +190,7 @@ pub fn start_run(mut g: Game) {
     g.pressing = false
     g.score = 0
     g.pops_this_step = 0
+    g.pop_pitches.clear()
     g.spawn_timer = 0.0
     g.screen = SCREEN_PLAY
 }
@@ -281,6 +286,11 @@ pub fn circle_color(glyph: u64) -> u64 {
     }
 }
 
+/// The pitch of the `n`th pop in a chain (0 = first): `CHAIN_PITCH_SEMITONES` higher each time.
+pub fn chain_pitch(n: u64) -> f32 {
+    std.f32.exp2(n.to_f32() * CHAIN_PITCH_SEMITONES / 12.0)
+}
+
 /// Stops every poppable circle showing `glyph` and lines them up to pop one at a time,
 /// `STAGGER_SECONDS` apart, lowest first.
 pub fn pop_all(mut g: Game, glyph: u64) {
@@ -303,6 +313,7 @@ pub fn pop_all(mut g: Game, glyph: u64) {
     for c in mut g.circles {
         if c.glyph == glyph && !c.dying && c.poppable() {
             c.dying = true
+            c.chain = ranks[i]
             c.timer = ranks[i].to_f32() * STAGGER_SECONDS
         }
         i += 1
@@ -324,6 +335,7 @@ pub fn step(mut g: Game, dt_in: f32) {
     // A long gap (a hidden tab, a slow frame) never skips the player past a circle.
     let dt = std.f32.clamp(dt_in, 0.0, 0.05)
     g.pops_this_step = 0
+    g.pop_pitches.clear()
     let aged: Vec<Pop> = []
     for p in g.pops {
         if p.age + dt < POP_SECONDS { aged.push(Pop { age: p.age + dt, ..p }) }
@@ -350,6 +362,7 @@ pub fn step(mut g: Game, dt_in: f32) {
                 g.pops.push(Pop { x: c.x, y: c.y, age: 0.0, color: circle_color(c.glyph) })
                 g.score += 1
                 g.pops_this_step += 1
+                g.pop_pitches.push(chain_pitch(c.chain))
             } else {
                 kept.push(Circle { timer: c.timer - dt, ..c })
             }
