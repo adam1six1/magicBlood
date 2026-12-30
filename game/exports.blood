@@ -39,6 +39,13 @@ pub fn mb_pointer(handle: u64, kind: u32, x: f32, y: f32) {
     }
 }
 
+/// Tells the game which build is running (UTF-8 text), for the main menu.
+@export("mb_set_build")
+pub fn mb_set_build(handle: u64, label: [u8]) {
+    let text = std.text.from_utf8_slice(label) ?? ""
+    let _ = std.hot.try_with_box_mut(handle) { mut g: Game => g.build = text.clone() }
+}
+
 @export("mb_hidden")
 pub fn mb_hidden(handle: u64) {
     let _ = std.hot.try_with_box_mut(handle) { mut g: Game => auto_pause(mut g) }
@@ -76,6 +83,8 @@ pub fn root(flag: u32) -> u32 {
         mb_resize(h, 390.0, 844.0)
         mb_pointer(h, 0, 1.0, 1.0)
         mb_hidden(h)
+        let label: [u8; 1] = [0x61u8]
+        mb_set_build(h, label)
         let buf: [u8; 4] = [0u8, 0u8, 0u8, 0u8]
         let _ = mb_frame(h, 0.016, mut buf)
         let samples: [f32; 4] = [0.0, 0.0, 0.0, 0.0]

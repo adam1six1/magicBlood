@@ -12,6 +12,7 @@
 ///   6 TEXT         x y size color align byte_count bytes... (padded to a 4-byte boundary)
 ///   7 BOX_OUTLINE  x y w h radius width color
 ///   8 SOUND        sound id (see `sound.blood`); played once, when the frame is painted
+///   9 RELOAD       reload the page from the server, skipping cached copies
 namespace magicblood
 
 pub const OP_CLEAR: u64 = 1
@@ -22,6 +23,7 @@ pub const OP_BOX: u64 = 5
 pub const OP_TEXT: u64 = 6
 pub const OP_BOX_OUTLINE: u64 = 7
 pub const OP_SOUND: u64 = 8
+pub const OP_RELOAD: u64 = 9
 
 pub const ALIGN_CENTER: u64 = 0
 pub const ALIGN_LEFT: u64 = 1
@@ -144,4 +146,9 @@ pub fn sound(mut out: [u8], mut pen: Pen, id: u64) {
     if !fits(out, mut pen, 2) { return }
     word(mut out, mut pen, OP_SOUND)
     word(mut out, mut pen, id)
+}
+
+pub fn reload(mut out: [u8], mut pen: Pen) {
+    if !fits(out, mut pen, 1) { return }
+    word(mut out, mut pen, OP_RELOAD)
 }

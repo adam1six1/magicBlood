@@ -40,7 +40,7 @@ test "a drawn line pops only line circles" {
     assert g.circles[0].glyph == GLYPH_V
 }
 
-test "matched circles stop and pop lowest first, 0.2 s apart" {
+test "matched circles stop and pop lowest first, 0.1 s apart" {
     let g = Game.new(390.0, 844.0, 7)
     start_run(mut g)
     g.spawn_timer = 100.0
@@ -56,12 +56,14 @@ test "matched circles stop and pop lowest first, 0.2 s apart" {
     assert g.circles.len() == 2
     assert g.circles[0].y == 0.3
     // Steps are at most 0.05 s each.
-    for _ in 0..2 { step(mut g, 0.05) }
+    step(mut g, 0.05)
     assert g.score == 1
-    for _ in 0..2 { step(mut g, 0.05) }
+    step(mut g, 0.05)
     assert g.score == 2
     assert g.pops[1].y == 0.6
-    for _ in 0..4 { step(mut g, 0.05) }
+    step(mut g, 0.05)
+    assert g.score == 2
+    step(mut g, 0.05)
     assert g.score == 3
     assert g.circles.is_empty()
 }
@@ -246,4 +248,17 @@ test "all three symbols fall" {
     let w = g.circles.filter { c => c.glyph == GLYPH_V }.len()
     assert h > 5 && v > 5 && w > 5
     assert h + v + w == 60
+}
+
+test "Refresh on the main menu asks the page to reload" {
+    let g = Game.new(390.0, 844.0, 7)
+    g.build = "abc1234"
+    let buf: [u8; 8192] = [0u8; 8192]
+    let before = render(mut buf, g)
+    tap(mut g, center(button_rect(g, menu_buttons_top(g), 1)))
+    assert g.reload_requested
+    assert g.screen == SCREEN_MENU
+    let n = render(mut buf, g)
+    assert n == before + 4
+    assert buf[n - 4] == 9
 }

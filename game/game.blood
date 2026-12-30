@@ -9,7 +9,7 @@ pub const SCREEN_OVER: u64 = 3
 /// Seconds a circle takes to fall from the ceiling to the floor.
 pub const FALL_SECONDS: f32 = 7.0
 /// Seconds between the pops of circles that one stroke matched together.
-pub const STAGGER_SECONDS: f32 = 0.2
+pub const STAGGER_SECONDS: f32 = 0.1
 /// The play area's height divided by its width. It keeps this shape on every screen.
 pub const FIELD_RATIO: f32 = 1.5
 /// A circle's radius as a share of the play area's width.
@@ -48,6 +48,7 @@ pub const BUTTON_RESUME: u64 = 2
 pub const BUTTON_RETRY: u64 = 3
 pub const BUTTON_QUIT: u64 = 4
 pub const BUTTON_PAUSE: u64 = 5
+pub const BUTTON_REFRESH: u64 = 6
 
 @derive(Copy, Eq, Show)
 pub struct Rect { x: f32, y: f32, w: f32, h: f32 }
@@ -85,6 +86,10 @@ pub struct Game {
     pops_this_step: u64 = 0
     spawn_timer: f32 = 0.0
     rng: u64 = 0x9e3779b97f4a7c15
+    /// Which build is running, as the page reports it; shown on the main menu.
+    build: str = ""
+    /// The Refresh button was pressed; the next frame asks the page to reload.
+    reload_requested: bool = false
 }
 
 pub fn Game.new(w: f32, h: f32, seed: u64) -> Game {
@@ -149,6 +154,7 @@ pub fn over_buttons_top(g: Game) -> f32 { g.h * 0.52 }
 pub fn button_at(g: Game, p: Pt) -> u64 {
     if g.screen == SCREEN_MENU {
         if button_rect(g, menu_buttons_top(g), 0).contains(p) { return BUTTON_PLAY }
+        if button_rect(g, menu_buttons_top(g), 1).contains(p) { return BUTTON_REFRESH }
     } else if g.screen == SCREEN_PLAY {
         if pause_rect(g).contains(p) { return BUTTON_PAUSE }
     } else if g.screen == SCREEN_PAUSED {
@@ -194,6 +200,8 @@ pub fn press_button(mut g: Game, b: u64) {
         g.screen = SCREEN_PLAY
     } else if b == BUTTON_QUIT {
         quit_to_menu(mut g)
+    } else if b == BUTTON_REFRESH {
+        g.reload_requested = true
     } else if b == BUTTON_PAUSE {
         g.stroke.clear()
         g.pressing = false

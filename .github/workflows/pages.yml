@@ -31,6 +31,11 @@ jobs:
         run: blood build magicblood.root --emit cdylib --target wasm32-unknown -o web/magicblood.wasm
       - name: Headless check
         run: node tools/headless_check.mjs
+      - name: Stamp the build id
+        run: |
+          id="${GITHUB_SHA::7}"
+          sed -i "s/__BUILD__/${id}/g" web/index.html web/magicblood.js
+          grep -q "$id" web/magicblood.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web

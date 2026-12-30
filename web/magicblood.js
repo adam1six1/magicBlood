@@ -9,6 +9,9 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 const CAPACITY = 1 << 18; // draw list bytes per frame
+// The build id: CI writes the commit id here when it publishes. A local copy says "dev".
+const BUILD_ID = '__BUILD__';
+const BUILD = BUILD_ID.startsWith('__') ? 'dev' : BUILD_ID;
 
 function fail(message) {
   const box = document.getElementById('error');
@@ -17,7 +20,7 @@ function fail(message) {
 }
 
 async function load() {
-  const response = await fetch('magicblood.wasm');
+  const response = await fetch(`magicblood.wasm?v=${BUILD}`, { cache: 'no-cache' });
   if (!response.ok) throw new Error(`magicblood.wasm: HTTP ${response.status}`);
   try {
     return (await WebAssembly.instantiateStreaming(response.clone(), {})).instance;
@@ -46,6 +49,13 @@ const decoder = new TextDecoder();
 
 // Sound ids the latest frame asked for; played after painting.
 const sounds = [];
+let reloadAsked = false;
+
+// Loads the page again from the server under a fresh address, so no cached page, script or
+// module is reused.
+function reloadFresh() {
+  location.replace(`${location.pathname}?fresh=${Date.now()}`);
+}
 
 function paint(memory, ptr, bytes) {
   sounds.length = 0;
@@ -108,6 +118,9 @@ function paint(memory, ptr, bytes) {
       case 8: // SOUND id
         sounds.push(q[i + 1]);
         i += 2; break;
+      case 9: // RELOAD
+        reloadAsked = true;
+        i += 1; break;
       default:
         return; // unknown opcode: stop rather than misread the rest
     }
@@ -172,6 +185,15 @@ async function main() {
   if (!game) throw new Error('the game could not start');
   const out = e.blood_alloc(CAPACITY, 16) >>> 0;
   if (!out) throw new Error('out of memory');
+  {
+    const label = new TextEncoder().encode(BUILD);
+    const ptr = e.blood_alloc(label.length, 1) >>> 0;
+    if (ptr) {
+      new Uint8Array(e.memory.buffer, ptr, label.length).set(label);
+      e.mb_set_build(game, ptr, label.length);
+      e.blood_free(ptr, label.length);
+    }
+  }
 
   window.addEventListener('resize', () => { fit(); e.mb_resize(game, width, height); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) e.mb_hidden(game); });
@@ -216,6 +238,7 @@ async function main() {
       const bytes = e.mb_frame(game, dt, out, CAPACITY);
       paint(e.memory, out, bytes);
       playSounds(e);
+      if (reloadAsked) { reloadFresh(); return; }
     } catch (err) {
       fail(`Magic Blood stopped: ${err.message}`);
       return;

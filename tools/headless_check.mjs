@@ -54,6 +54,8 @@ globalThis.fetch = async () => {
   return { ok: true, clone() { return this; }, arrayBuffer: async () => bytes };
 };
 
+let reloadedTo = null;
+globalThis.location = { pathname: '/magicBlood/', replace(url) { reloadedTo = url; } };
 let now = 0;
 function runFrames(seconds) {
   const end = now + seconds * 1000;
@@ -141,4 +143,9 @@ runFrames(0.2);
 tap(W - 36, 36);
 tap(W / 2, H * 0.42 + 74 * 2 + 29);
 expectText('quit to menu', 'Play');
+expectText('build label', 'Build dev');
+expectText('refresh button', 'Refresh');
+tap(W / 2, H * 0.55 + 74 + 29);
+if (!reloadedTo || !reloadedTo.startsWith('/magicBlood/?fresh=')) throw new Error(`Refresh did not reload: ${reloadedTo}`);
+console.log(`ok  Refresh reloads ${reloadedTo}`);
 console.log('all headless checks passed');
