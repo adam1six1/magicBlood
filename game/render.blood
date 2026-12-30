@@ -29,10 +29,6 @@ pub fn draw_button(mut out: [u8], mut pen: Pen, b: Rect, label: str) {
 pub fn draw_field(mut out: [u8], mut pen: Pen, g: Game) {
     let f = field(g)
     let r = CIRCLE_RADIUS * f.w
-    let ceiling: [Pt; 2] = [Pt { x: f.x, y: f.y }, Pt { x: f.x + f.w, y: f.y }]
-    let floor: [Pt; 2] = [Pt { x: f.x, y: f.y + f.h }, Pt { x: f.x + f.w, y: f.y + f.h }]
-    polyline(mut out, mut pen, ceiling, 2.0, COLOR_BOUND)
-    polyline(mut out, mut pen, floor, 2.0, COLOR_BOUND)
     for c in g.circles {
         let p = on_screen(f, c.x, c.y)
         disc(mut out, mut pen, p.x, p.y, r, circle_color(c.glyph))
@@ -44,6 +40,13 @@ pub fn draw_field(mut out: [u8], mut pen: Pen, g: Game) {
         let at = on_screen(f, p.x, p.y)
         ring(mut out, mut pen, at.x, at.y, r * (1.0 + 0.6 * t), 4.0, (p.color & 0xffffff00) | alpha)
     }
+    // Everything above the ceiling is hidden, so new circles slide out from behind it, and
+    // the ceiling and floor lines draw over the circles.
+    box(mut out, mut pen, Rect { x: 0.0, y: 0.0, w: g.w, h: f.y }, 0.0, COLOR_BG)
+    let ceiling: [Pt; 2] = [Pt { x: f.x, y: f.y }, Pt { x: f.x + f.w, y: f.y }]
+    let floor: [Pt; 2] = [Pt { x: f.x, y: f.y + f.h }, Pt { x: f.x + f.w, y: f.y + f.h }]
+    polyline(mut out, mut pen, ceiling, 2.0, COLOR_BOUND)
+    polyline(mut out, mut pen, floor, 2.0, COLOR_BOUND)
 }
 
 pub fn draw_score(mut out: [u8], mut pen: Pen, g: Game) {

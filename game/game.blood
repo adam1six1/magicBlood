@@ -125,9 +125,15 @@ pub fn field(g: Game) -> Rect {
     Rect { x: (g.w - fw) * 0.5, y: HUD_TOP + (avail_h - fh) * 0.5, w: fw, h: fh }
 }
 
-/// Play-area units fallen per second.
+/// Play-area units fallen per second: a circle covers the play area's height in `FALL_SECONDS`,
+/// from just hidden above the ceiling to touching the floor.
 pub fn fall_speed() -> f32 {
-    (FIELD_RATIO - 2.0 * CIRCLE_RADIUS) / FALL_SECONDS
+    FIELD_RATIO / FALL_SECONDS
+}
+
+/// A circle can be popped only once its center is below the ceiling.
+pub fn Circle.poppable(c: Circle) -> bool {
+    c.y > 0.0
 }
 
 /// A circle's center on screen.
@@ -275,7 +281,7 @@ pub fn circle_color(glyph: u64) -> u64 {
     }
 }
 
-/// Stops every falling circle showing `glyph` and lines them up to pop one at a time,
+/// Stops every poppable circle showing `glyph` and lines them up to pop one at a time,
 /// `STAGGER_SECONDS` apart, lowest first.
 pub fn pop_all(mut g: Game, glyph: u64) {
     let n = g.circles.len()
@@ -283,10 +289,10 @@ pub fn pop_all(mut g: Game, glyph: u64) {
     for i in 0..n {
         let c = g.circles[i]
         let rank: u64 = 0
-        if c.glyph == glyph && !c.dying {
+        if c.glyph == glyph && !c.dying && c.poppable() {
             for j in 0..n {
                 let o = g.circles[j]
-                if j != i && o.glyph == glyph && !o.dying && (o.y > c.y || (o.y == c.y && j < i)) {
+                if j != i && o.glyph == glyph && !o.dying && o.poppable() && (o.y > c.y || (o.y == c.y && j < i)) {
                     rank += 1
                 }
             }
@@ -295,7 +301,7 @@ pub fn pop_all(mut g: Game, glyph: u64) {
     }
     let i: u64 = 0
     for c in mut g.circles {
-        if c.glyph == glyph && !c.dying {
+        if c.glyph == glyph && !c.dying && c.poppable() {
             c.dying = true
             c.timer = ranks[i].to_f32() * STAGGER_SECONDS
         }
@@ -310,7 +316,8 @@ pub fn spawn(mut g: Game) {
     let x = left + next_unit(mut g) * (1.0 - 2.0 * left)
     let pick = next_unit(mut g) * 3.0
     let glyph = if pick < 1.0 { GLYPH_HLINE } else if pick < 2.0 { GLYPH_VLINE } else { GLYPH_V }
-    g.circles.push(Circle { x: x, y: CIRCLE_RADIUS, glyph: glyph })
+    // Starts just hidden above the ceiling and slides down from behind it.
+    g.circles.push(Circle { x: x, y: -CIRCLE_RADIUS, glyph: glyph })
 }
 
 pub fn step(mut g: Game, dt_in: f32) {

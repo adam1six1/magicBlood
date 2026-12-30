@@ -262,3 +262,21 @@ test "Refresh on the main menu asks the page to reload" {
     assert n == before + 4
     assert buf[n - 4] == 9
 }
+
+test "a circle can't be popped until its center is below the ceiling" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.spawn_timer = 100.0
+    g.circles.push(Circle { x: 0.3, y: -0.01, glyph: GLYPH_V })
+    g.circles.push(Circle { x: 0.6, y: 0.01, glyph: GLYPH_V })
+    pop_all(mut g, GLYPH_V)
+    assert !g.circles[0].dying
+    assert g.circles[1].dying
+}
+
+test "new circles start hidden above the ceiling" {
+    let g = Game.new(390.0, 844.0, 7)
+    spawn(mut g)
+    assert g.circles[0].y + CIRCLE_RADIUS <= 0.0
+    assert !g.circles[0].poppable()
+}
