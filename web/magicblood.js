@@ -49,6 +49,8 @@ const decoder = new TextDecoder();
 
 // Sound ids the latest frame asked for; played after painting.
 const sounds = [];
+// Number fields the latest frame asked for: [row, x, y, w, h, text].
+const fieldOps = [];
 let reloadAsked = false;
 
 // Loads the page again from the server under a fresh address, so no cached page, script or
@@ -59,6 +61,7 @@ function reloadFresh() {
 
 function paint(memory, ptr, bytes) {
   sounds.length = 0;
+  fieldOps.length = 0;
   const q = new Int32Array(memory.buffer, ptr, bytes >> 2);
   const u8 = new Uint8Array(memory.buffer, ptr, bytes);
   const n = q.length;
@@ -121,9 +124,56 @@ function paint(memory, ptr, bytes) {
       case 9: // RELOAD
         reloadAsked = true;
         i += 1; break;
+      case 10: { // FIELD row x y w h length bytes
+        const len = q[i + 6];
+        const start = (i + 7) * 4;
+        fieldOps.push([q[i + 1], q[i + 2] / 4, q[i + 3] / 4, q[i + 4] / 4, q[i + 5] / 4,
+          decoder.decode(u8.subarray(start, start + len))]);
+        i += 7 + ((len + 3) >> 2); break;
+      }
       default:
         return; // unknown opcode: stop rather than misread the rest
     }
+  }
+}
+
+// Real text fields for the debug menu, placed where Blood asks, so the phone's number keyboard
+// comes up. What the player types goes back to Blood, which decides whether it's valid.
+const inputs = new Map();
+
+function placeFields(e, game) {
+  const shown = new Set();
+  for (const [row, x, y, w, h, text] of fieldOps) {
+    let input = inputs.get(row);
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'text';
+      input.inputMode = 'decimal';
+      input.enterKeyHint = 'done';
+      input.autocomplete = 'off';
+      input.className = 'field';
+      const send = () => {
+        const bytes = new TextEncoder().encode(input.value);
+        const ptr = e.blood_alloc(Math.max(bytes.length, 1), 1) >>> 0;
+        if (!ptr) return;
+        new Uint8Array(e.memory.buffer, ptr, bytes.length).set(bytes);
+        e.mb_type(game, row, ptr, bytes.length);
+        e.blood_free(ptr, Math.max(bytes.length, 1));
+      };
+      input.addEventListener('change', send);
+      input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') input.blur(); });
+      input.addEventListener('focus', () => input.select && input.select());
+      document.body.appendChild(input);
+      inputs.set(row, input);
+    }
+    Object.assign(input.style, { display: 'block', left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+    if (document.activeElement !== input) input.value = text;
+    shown.add(row);
+  }
+  for (const [row, input] of inputs) {
+    if (shown.has(row)) continue;
+    if (document.activeElement === input) input.blur();
+    input.style.display = 'none';
   }
 }
 
@@ -228,8 +278,12 @@ async function main() {
   canvas.addEventListener('pointerup', end(2));
   canvas.addEventListener('pointercancel', end(3));
   // Stop iOS from scrolling, zooming or opening menus on long presses.
+  // Text fields keep their normal touch behavior so the keyboard can open.
   for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) {
-    document.addEventListener(type, (ev) => ev.preventDefault(), { passive: false });
+    document.addEventListener(type, (ev) => {
+      if (ev.target && ev.target.tagName === 'INPUT') return;
+      ev.preventDefault();
+    }, { passive: false });
   }
 
   let last = performance.now();
@@ -240,6 +294,7 @@ async function main() {
       const bytes = e.mb_frame(game, dt, out, CAPACITY);
       paint(e.memory, out, bytes);
       playSounds(e);
+      placeFields(e, game);
       if (reloadAsked) { reloadFresh(); return; }
     } catch (err) {
       fail(`Magic Blood stopped: ${err.message}`);

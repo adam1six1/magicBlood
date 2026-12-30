@@ -111,7 +111,6 @@ pub fn render(mut out: [u8], g: Game) -> u64 {
         text(mut out, mut pen, mid, g.h * 0.3 + 52.0, 18.0, COLOR_DIM, ALIGN_CENTER, "Draw the symbol to pop the circle")
         draw_button(mut out, mut pen, button_rect(g, menu_buttons_top(g), 0), "Play")
         draw_button(mut out, mut pen, button_rect(g, menu_buttons_top(g), 1), "Refresh")
-        draw_debug_button(mut out, mut pen, g, menu_buttons_top(g) + 2.0 * 74.0)
         if !g.build.is_empty() {
             text(mut out, mut pen, mid, g.h - 18.0, 13.0, COLOR_DIM, ALIGN_CENTER, "Build ${g.build}")
         }
@@ -120,6 +119,7 @@ pub fn render(mut out: [u8], g: Game) -> u64 {
         draw_trail(mut out, mut pen, g)
         draw_score(mut out, mut pen, g)
         draw_pause_icon(mut out, mut pen, g)
+        draw_debug_button(mut out, mut pen, g)
     } else if g.screen == SCREEN_PAUSED {
         draw_field(mut out, mut pen, g)
         draw_score(mut out, mut pen, g)
@@ -129,12 +129,9 @@ pub fn render(mut out: [u8], g: Game) -> u64 {
         draw_button(mut out, mut pen, button_rect(g, top, 0), "Resume")
         draw_button(mut out, mut pen, button_rect(g, top, 1), "Retry")
         draw_button(mut out, mut pen, button_rect(g, top, 2), "Quit to menu")
-        draw_debug_button(mut out, mut pen, g, top + 3.0 * 74.0)
     } else if g.screen == SCREEN_DEBUG {
-        if g.debug_return == SCREEN_PAUSED {
-            draw_field(mut out, mut pen, g)
-            shade(mut out, mut pen, g)
-        }
+        draw_field(mut out, mut pen, g)
+        shade(mut out, mut pen, g)
         draw_debug(mut out, mut pen, g)
     } else {
         draw_field(mut out, mut pen, g)

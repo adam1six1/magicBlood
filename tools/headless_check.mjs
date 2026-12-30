@@ -28,10 +28,24 @@ const canvas = {
 };
 let errorText = '';
 const errorBox = { style: {}, set textContent(v) { errorText = v; } };
+const inputs = [];
 globalThis.document = {
   getElementById: (id) => (id === 'game' ? canvas : errorBox),
   addEventListener: on('document'),
   hidden: false,
+  activeElement: null,
+  createElement() {
+    const handlers = {};
+    const el = {
+      tagName: 'INPUT', style: {}, value: '',
+      addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
+      fire(type) { for (const fn of handlers[type] || []) fn({ key: '' }); },
+      blur() { if (document.activeElement === el) { document.activeElement = null; el.fire('change'); } },
+      select() {},
+    };
+    return el;
+  },
+  body: { appendChild(el) { inputs.push(el); } },
 };
 let soundsPlayed = 0;   // pops
 let clicksPlayed = 0;
@@ -106,7 +120,11 @@ function lerp(a, b, steps) {
 
 const t0 = performance.now();
 await import(pathToFileURL(path.join(web, 'magicblood.js')).href);
-await new Promise((r) => setTimeout(r, 50));
+// Wait for the page to finish loading the module and ask for its first frame.
+for (let waited = 0; frames.length === 0 && !errorText; waited += 10) {
+  if (waited > 10000) throw new Error('the page never asked for a frame');
+  await new Promise((r) => setTimeout(r, 10));
+}
 if (errorText) throw new Error(errorText);
 console.log(`ok  loaded in ${(performance.now() - t0).toFixed(1)} ms`);
 
@@ -135,6 +153,25 @@ if (!(soundSamples.length > 4000 && peak > 0.1 && peak <= 1)) throw new Error(`p
 console.log(`ok  ${soundsPlayed} pop sounds, ${soundSamples.length} samples each, peak ${peak.toFixed(2)}`);
 const lines = calls.filter((c) => c[0] === 'moveTo').length;
 if (!lines) throw new Error('no ceiling or floor lines drawn');
+
+// Debug: the button beside pause opens the menu with four typed fields.
+tap(276, 36);
+expectText('debug menu', 'Fall Time');
+if (inputs.length !== 4 || inputs.some((i) => i.style.display !== 'block')) throw new Error(`expected 4 shown fields, got ${inputs.length}`);
+console.log(`ok  debug fields: ${inputs.map((i) => i.value).join(', ')}`);
+const fall = inputs[3];
+document.activeElement = fall; fall.value = '12.5'; fall.blur();
+runFrames(0.05);
+if (fall.value !== '12.5') throw new Error(`typed Fall Time did not stick: ${fall.value}`);
+document.activeElement = fall; fall.value = 'oops'; fall.blur();
+runFrames(0.05);
+if (fall.value !== '12.5') throw new Error(`bad text should keep the old value, field shows ${fall.value}`);
+document.activeElement = fall; fall.value = '7'; fall.blur();
+runFrames(0.05);
+console.log('ok  typing a value applies it and bad text is ignored');
+tap(W / 2, 516);
+if (inputs.some((i) => i.style.display !== 'none')) throw new Error('debug fields still showing after Back');
+console.log('ok  Back closes the debug menu');
 
 tap(W - 36, 36);
 expectText('pause screen', 'Paused');

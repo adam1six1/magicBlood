@@ -46,6 +46,13 @@ pub fn mb_set_build(handle: u64, label: [u8]) {
     let _ = std.hot.try_with_box_mut(handle) { mut g: Game => g.build = text.clone() }
 }
 
+/// The player typed `text` (UTF-8) into debug field `row`. Bad text is ignored.
+@export("mb_type")
+pub fn mb_type(handle: u64, row: u32, text: [u8]) {
+    let typed = std.text.from_utf8_slice(text) ?? ""
+    let _ = std.hot.try_with_box_mut(handle) { mut g: Game => type_row(mut g, row.to_u64(), typed) }
+}
+
 @export("mb_hidden")
 pub fn mb_hidden(handle: u64) {
     let _ = std.hot.try_with_box_mut(handle) { mut g: Game => auto_pause(mut g) }
@@ -85,6 +92,7 @@ pub fn root(flag: u32) -> u32 {
         mb_hidden(h)
         let label: [u8; 1] = [0x61u8]
         mb_set_build(h, label)
+        mb_type(h, 0, label)
         let buf: [u8; 4] = [0u8, 0u8, 0u8, 0u8]
         let _ = mb_frame(h, 0.016, mut buf)
         let samples: [f32; 4] = [0.0, 0.0, 0.0, 0.0]

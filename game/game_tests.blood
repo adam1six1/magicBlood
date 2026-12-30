@@ -308,40 +308,58 @@ test "each pop in a chain is a semitone higher, and a new stroke starts over" {
     assert g.pop_pitches[0] == 1.0
 }
 
-test "Debug opens from the main menu and the pause screen and goes back" {
+test "Debug sits beside the pause button, pauses the run and Back resumes it" {
     let g = Game.new(390.0, 844.0, 7)
-    tap(mut g, center(debug_button_rect(g, menu_buttons_top(g) + 2.0 * 74.0)))
-    assert g.screen == SCREEN_DEBUG
-    tap(mut g, center(back_rect(g)))
-    assert g.screen == SCREEN_MENU
+    assert button_at(g, center(debug_button_rect(g))) == BUTTON_NONE
     start_run(mut g)
-    tap(mut g, center(pause_rect(g)))
-    tap(mut g, center(debug_button_rect(g, pause_buttons_top(g) + 3.0 * 74.0)))
+    step(mut g, 0.05)
+    tap(mut g, center(debug_button_rect(g)))
     assert g.screen == SCREEN_DEBUG
+    let y = g.circles[0].y
+    step(mut g, 0.05)
+    assert g.circles[0].y == y
     tap(mut g, center(back_rect(g)))
-    assert g.screen == SCREEN_PAUSED
+    assert g.screen == SCREEN_PLAY
+    press_button(mut g, BUTTON_PAUSE)
+    assert button_at(g, center(debug_button_rect(g))) == BUTTON_NONE
 }
 
-test "debug buttons change the values within their limits" {
+test "typed values apply, bad text is ignored, out-of-range values are pulled in" {
     let g = Game.new(390.0, 844.0, 7)
+    type_row(mut g, ROW_SPAWN_INTERVAL, "2.25")
+    assert row_text(g, ROW_SPAWN_INTERVAL) == "2.25"
+    type_row(mut g, ROW_SPAWN_INTERVAL, "abc")
+    assert row_text(g, ROW_SPAWN_INTERVAL) == "2.25"
+    type_row(mut g, ROW_SPAWN_INTERVAL, "")
+    assert row_text(g, ROW_SPAWN_INTERVAL) == "2.25"
+    type_row(mut g, ROW_RAMP_MULTIPLIER, " 0,9 ")
+    assert row_text(g, ROW_RAMP_MULTIPLIER) == "0.9"
+    type_row(mut g, ROW_RAMP_EVERY, "15")
+    assert row_text(g, ROW_RAMP_EVERY) == "15"
+    type_row(mut g, ROW_FALL_TIME, "0")
+    assert row_text(g, ROW_FALL_TIME) == "7"
+    type_row(mut g, ROW_FALL_TIME, "500")
+    assert row_text(g, ROW_FALL_TIME) == "60"
+}
+
+test "the debug screen asks the page for four number fields" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
     press_button(mut g, BUTTON_DEBUG)
-    tap(mut g, center(raise_rect(g, ROW_SPAWN_INTERVAL)))
-    assert row_text(g, ROW_SPAWN_INTERVAL) == "1.6 s"
-    tap(mut g, center(lower_rect(g, ROW_RAMP_MULTIPLIER)))
-    assert row_text(g, ROW_RAMP_MULTIPLIER) == "0.99"
-    tap(mut g, center(raise_rect(g, ROW_RAMP_EVERY)))
-    assert row_text(g, ROW_RAMP_EVERY) == "11 s"
-    tap(mut g, center(lower_rect(g, ROW_FALL_TIME)))
-    assert row_text(g, ROW_FALL_TIME) == "6.5 s"
-    for _ in 0..200 { nudge(mut g, ROW_SPAWN_INTERVAL, false) }
-    assert row_text(g, ROW_SPAWN_INTERVAL) == "0.1 s"
-    for _ in 0..200 { nudge(mut g, ROW_FALL_TIME, true) }
-    assert row_text(g, ROW_FALL_TIME) == "30.0 s"
+    g.clicks_pending = 0
+    let buf: [u8; 16384] = [0u8; 16384]
+    let n = render(mut buf, g)
+    let fields: u64 = 0
+    // Every command starts on a word boundary; count FIELD words followed by a row number.
+    for i in 0..(n / 4) {
+        if buf[i * 4] == 10 && buf[i * 4 + 4] < 4 && buf[i * 4 + 1] == 0 { fields += 1 }
+    }
+    assert fields >= 4
 }
 
 test "Fall Time sets how long the drop takes" {
     let g = Game.new(390.0, 844.0, 7)
-    for _ in 0..6 { nudge(mut g, ROW_FALL_TIME, true) }
+    type_row(mut g, ROW_FALL_TIME, "10")
     start_run(mut g)
     let frames = loop (n: u64 = 0) {
         if g.screen == SCREEN_OVER || n > 100000 { break n }

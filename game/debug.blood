@@ -23,18 +23,18 @@ pub fn row_name(row: u64) -> str {
     }
 }
 
-/// How much one press changes a row, its limits, and decimal places shown.
-pub struct RowSpec { step: f32, lo: f32, hi: f32, places: u64, unit: str }
+/// A row's limits and its unit. Typed values outside the limits are pulled inside them.
+pub struct RowSpec { lo: f32, hi: f32, unit: str }
 
 pub fn row_spec(row: u64) -> RowSpec {
     if row == ROW_SPAWN_INTERVAL {
-        RowSpec { step: 0.1, lo: 0.1, hi: 10.0, places: 1, unit: " s" }
+        RowSpec { lo: 0.1, hi: 10.0, unit: "seconds" }
     } else if row == ROW_RAMP_MULTIPLIER {
-        RowSpec { step: 0.01, lo: 0.5, hi: 1.5, places: 2, unit: "" }
+        RowSpec { lo: 0.1, hi: 2.0, unit: "times, each step" }
     } else if row == ROW_RAMP_EVERY {
-        RowSpec { step: 1.0, lo: 1.0, hi: 120.0, places: 0, unit: " s" }
+        RowSpec { lo: 0.5, hi: 600.0, unit: "seconds" }
     } else {
-        RowSpec { step: 0.5, lo: 1.0, hi: 30.0, places: 1, unit: " s" }
+        RowSpec { lo: 0.5, hi: 60.0, unit: "seconds" }
     }
 }
 
@@ -50,13 +50,9 @@ pub fn row_value(g: Game, row: u64) -> f32 {
     }
 }
 
-/// One press of − (`up` false) or + (`up` true) on `row`.
-pub fn nudge(mut g: Game, row: u64, up: bool) {
+/// Sets `row` to `v`, pulled inside its limits, and applies it right away.
+pub fn set_row(mut g: Game, row: u64, v: f32) {
     let spec = row_spec(row)
-    let delta = if up { spec.step } else { -spec.step }
-    let scale = pow10(spec.places)
-    // Snap to the step so repeated presses don't drift (0.1 + 0.1 + ...).
-    let v = std.f32.round((row_value(g, row) + delta) * scale) / scale
     let next = std.f32.clamp(v, spec.lo, spec.hi)
     if row == ROW_SPAWN_INTERVAL {
         g.spawn_interval = next
@@ -69,6 +65,15 @@ pub fn nudge(mut g: Game, row: u64, up: bool) {
     } else {
         g.fall_time = next
     }
+}
+
+/// Applies a value the player typed into `row`'s field. Text that isn't a positive number is
+/// ignored and the old value stays.
+pub fn type_row(mut g: Game, row: u64, typed: str) {
+    if row >= DEBUG_ROWS { return }
+    let v = std.num.parse_f64(typed.trim().replace(",", ".")) ?? -1.0
+    if !(v > 0.0) || v > 1000000.0 { return }
+    set_row(mut g, row, v.to_f32())
 }
 
 pub fn pow10(places: u64) -> f32 {
@@ -92,17 +97,26 @@ pub fn fixed(x: f32, places: u64) -> str {
     s
 }
 
+/// A row's value as the field shows it: up to two decimals, no trailing zeros ("1.5", "10").
 pub fn row_text(g: Game, row: u64) -> str {
-    let spec = row_spec(row)
-    let s = fixed(row_value(g, row), spec.places)
-    s.push(spec.unit)
-    s
+    let s = fixed(row_value(g, row), 2)
+    loop (t: str = s) {
+        if t.ends_with("0") || t.ends_with(".") {
+            let dot = t.ends_with(".")
+            let cut = t[0..t.len() - 1].clone()
+            if dot { break cut }
+            continue(cut)
+        }
+        break t
+    }
 }
 
 // ── Layout ────────────────────────────────────────────────────────────────────────────────────
 
-pub fn debug_button_rect(g: Game, top: f32) -> Rect {
-    Rect { x: (g.w - 120.0) * 0.5, y: top + 6.0, w: 120.0, h: 40.0 }
+/// The in-game Debug button, beside the pause button.
+pub fn debug_button_rect(g: Game) -> Rect {
+    let p = pause_rect(g)
+    Rect { x: p.x - 92.0, y: p.y + 8.0, w: 84.0, h: 40.0 }
 }
 
 pub fn debug_rows_top(g: Game) -> f32 { std.f32.max(g.h * 0.16, 96.0) }
@@ -111,12 +125,9 @@ pub fn debug_row_top(g: Game, row: u64) -> f32 {
     debug_rows_top(g) + row.to_f32() * 84.0
 }
 
-pub fn lower_rect(g: Game, row: u64) -> Rect {
-    Rect { x: g.w - 20.0 - 56.0 * 2.0 - 12.0, y: debug_row_top(g, row) + 4.0, w: 56.0, h: 52.0 }
-}
-
-pub fn raise_rect(g: Game, row: u64) -> Rect {
-    Rect { x: g.w - 20.0 - 56.0, y: debug_row_top(g, row) + 4.0, w: 56.0, h: 52.0 }
+/// Where `row`'s number field sits. The page puts a real text field there.
+pub fn field_rect(g: Game, row: u64) -> Rect {
+    Rect { x: g.w - 20.0 - 120.0, y: debug_row_top(g, row) + 6.0, w: 120.0, h: 48.0 }
 }
 
 pub fn back_rect(g: Game) -> Rect {
@@ -124,10 +135,6 @@ pub fn back_rect(g: Game) -> Rect {
 }
 
 pub fn debug_button_at(g: Game, p: Pt) -> u64 {
-    for row in 0..DEBUG_ROWS {
-        if lower_rect(g, row).contains(p) { return BUTTON_LOWER + row }
-        if raise_rect(g, row).contains(p) { return BUTTON_RAISE + row }
-    }
     if back_rect(g).contains(p) { return BUTTON_BACK }
     BUTTON_NONE
 }
@@ -137,23 +144,15 @@ pub fn draw_debug(mut out: [u8], mut pen: Pen, g: Game) {
     text(mut out, mut pen, mid, debug_rows_top(g) - 44.0, 30.0, COLOR_TEXT, ALIGN_CENTER, "Debug")
     for row in 0..DEBUG_ROWS {
         let top = debug_row_top(g, row)
-        text(mut out, mut pen, 20.0, top + 16.0, 17.0, COLOR_DIM, ALIGN_LEFT, row_name(row))
-        text(mut out, mut pen, 20.0, top + 42.0, 24.0, COLOR_TEXT, ALIGN_LEFT, row_text(g, row))
-        let lo = lower_rect(g, row)
-        let hi = raise_rect(g, row)
-        box(mut out, mut pen, lo, 12.0, COLOR_BUTTON)
-        box_outline(mut out, mut pen, lo, 12.0, 2.0, COLOR_BUTTON_EDGE)
-        text(mut out, mut pen, lo.x + lo.w * 0.5, lo.y + lo.h * 0.5, 28.0, COLOR_TEXT, ALIGN_CENTER, "−")
-        box(mut out, mut pen, hi, 12.0, COLOR_BUTTON)
-        box_outline(mut out, mut pen, hi, 12.0, 2.0, COLOR_BUTTON_EDGE)
-        text(mut out, mut pen, hi.x + hi.w * 0.5, hi.y + hi.h * 0.5, 28.0, COLOR_TEXT, ALIGN_CENTER, "+")
+        text(mut out, mut pen, 20.0, top + 20.0, 18.0, COLOR_TEXT, ALIGN_LEFT, row_name(row))
+        text(mut out, mut pen, 20.0, top + 42.0, 14.0, COLOR_DIM, ALIGN_LEFT, row_spec(row).unit)
+        number_field(mut out, mut pen, row, field_rect(g, row), row_text(g, row))
     }
     draw_button(mut out, mut pen, back_rect(g), "Back")
 }
 
-pub fn draw_debug_button(mut out: [u8], mut pen: Pen, g: Game, top: f32) {
-    let b = debug_button_rect(g, top)
+pub fn draw_debug_button(mut out: [u8], mut pen: Pen, g: Game) {
+    let b = debug_button_rect(g)
     box(mut out, mut pen, b, 12.0, COLOR_BUTTON)
-    box_outline(mut out, mut pen, b, 12.0, 2.0, COLOR_BUTTON_EDGE)
     text(mut out, mut pen, b.x + b.w * 0.5, b.y + b.h * 0.5, 16.0, COLOR_DIM, ALIGN_CENTER, "Debug")
 }

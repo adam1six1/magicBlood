@@ -14,6 +14,8 @@
 ///   8 SOUND        id pitch; plays sound `id` (see `sound.blood`) once, at `pitch` thousandths
 ///                  of its normal speed (1000 = normal; higher is higher and a little shorter)
 ///   9 RELOAD       reload the page from the server, skipping cached copies
+///  10 FIELD        row x y w h byte_count bytes... (padded): a number field the player can type
+///                  into, showing `bytes`; the page sends what they type back with `mb_type`
 namespace magicblood
 
 pub const OP_CLEAR: u64 = 1
@@ -25,6 +27,7 @@ pub const OP_TEXT: u64 = 6
 pub const OP_BOX_OUTLINE: u64 = 7
 pub const OP_SOUND: u64 = 8
 pub const OP_RELOAD: u64 = 9
+pub const OP_FIELD: u64 = 10
 
 pub const ALIGN_CENTER: u64 = 0
 pub const ALIGN_LEFT: u64 = 1
@@ -153,4 +156,24 @@ pub fn sound(mut out: [u8], mut pen: Pen, id: u64, pitch: f32) {
 pub fn reload(mut out: [u8], mut pen: Pen) {
     if !fits(out, mut pen, 1) { return }
     word(mut out, mut pen, OP_RELOAD)
+}
+
+pub fn number_field(mut out: [u8], mut pen: Pen, row: u64, b: Rect, s: str) {
+    let len = s.len()
+    let pad = (4 - len % 4) % 4
+    if !fits(out, mut pen, 7 + (len + pad) / 4) { return }
+    word(mut out, mut pen, OP_FIELD)
+    word(mut out, mut pen, row)
+    q(mut out, mut pen, b.x)
+    q(mut out, mut pen, b.y)
+    q(mut out, mut pen, b.w)
+    q(mut out, mut pen, b.h)
+    word(mut out, mut pen, len)
+    for i in 0..len {
+        out[pen.n + i] = s.byte(i)
+    }
+    for i in 0..pad {
+        out[pen.n + len + i] = 0
+    }
+    pen.n = pen.n + len + pad
 }

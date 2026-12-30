@@ -57,9 +57,6 @@ pub const BUTTON_PAUSE: u64 = 5
 pub const BUTTON_REFRESH: u64 = 6
 pub const BUTTON_DEBUG: u64 = 7
 pub const BUTTON_BACK: u64 = 8
-/// Debug panel buttons: `BUTTON_LOWER + row` and `BUTTON_RAISE + row`.
-pub const BUTTON_LOWER: u64 = 20
-pub const BUTTON_RAISE: u64 = 30
 
 @derive(Copy, Eq, Show)
 pub struct Rect { x: f32, y: f32, w: f32, h: f32 }
@@ -190,15 +187,14 @@ pub fn button_at(g: Game, p: Pt) -> u64 {
     if g.screen == SCREEN_MENU {
         if button_rect(g, menu_buttons_top(g), 0).contains(p) { return BUTTON_PLAY }
         if button_rect(g, menu_buttons_top(g), 1).contains(p) { return BUTTON_REFRESH }
-        if debug_button_rect(g, menu_buttons_top(g) + 2.0 * 74.0).contains(p) { return BUTTON_DEBUG }
     } else if g.screen == SCREEN_PLAY {
         if pause_rect(g).contains(p) { return BUTTON_PAUSE }
+        if debug_button_rect(g).contains(p) { return BUTTON_DEBUG }
     } else if g.screen == SCREEN_PAUSED {
         let top = pause_buttons_top(g)
         if button_rect(g, top, 0).contains(p) { return BUTTON_RESUME }
         if button_rect(g, top, 1).contains(p) { return BUTTON_RETRY }
         if button_rect(g, top, 2).contains(p) { return BUTTON_QUIT }
-        if debug_button_rect(g, top + 3.0 * 74.0).contains(p) { return BUTTON_DEBUG }
     } else if g.screen == SCREEN_DEBUG {
         return debug_button_at(g, p)
     } else if g.screen == SCREEN_OVER {
@@ -247,14 +243,13 @@ pub fn press_button(mut g: Game, b: u64) {
     } else if b == BUTTON_REFRESH {
         g.reload_requested = true
     } else if b == BUTTON_DEBUG {
+        // The run waits while the debug menu is open and carries on when it closes.
+        g.stroke.clear()
+        g.pressing = false
         g.debug_return = g.screen
         g.screen = SCREEN_DEBUG
     } else if b == BUTTON_BACK {
         g.screen = g.debug_return
-    } else if b >= BUTTON_RAISE && b < BUTTON_RAISE + DEBUG_ROWS {
-        nudge(mut g, b - BUTTON_RAISE, true)
-    } else if b >= BUTTON_LOWER && b < BUTTON_LOWER + DEBUG_ROWS {
-        nudge(mut g, b - BUTTON_LOWER, false)
     } else if b == BUTTON_PAUSE {
         g.stroke.clear()
         g.pressing = false
