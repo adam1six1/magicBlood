@@ -25,6 +25,8 @@ pub const BALLOON_GAP: f32 = 0.006
 pub const STRING_LEN: f32 = 0.09
 /// How much higher the middle balloons ride than the outer ones.
 pub const BALLOON_ARC: f32 = 0.025
+/// Seconds the remaining balloons take to slide together after one pops.
+pub const SLIDE_SECONDS: f32 = 0.15
 /// How fast a dead square speeds up as it drops (play-area units per second per second).
 pub const GRAVITY: f32 = 4.0
 
@@ -36,10 +38,24 @@ pub const COLOR_STRING: u64 = 0x6b7088ff
 @derive(Copy, Eq, Show)
 pub struct Enemy { id: u64, x: f32, y: f32, kind: u64, balloons: u64, falling: bool = false, vy: f32 = 0.0 }
 
-/// One balloon of enemy `enemy`, in position `slot` of its row. A matched balloon is `dying`
-/// and pops when `timer` runs out; `chain` is its place in that stroke's chain (for the pitch).
+/// One balloon of enemy `enemy`; `slot` orders it in its row. A matched balloon is `dying` and
+/// pops when `timer` runs out; `chain` is its place in that stroke's chain (for the pitch).
+/// `ox`/`oy` is where it sits now relative to the square's center; after a neighbor pops it
+/// slides from `fx`/`fy` to its new place over `SLIDE_SECONDS` (`slide` counts up).
 @derive(Copy, Eq, Show)
-pub struct Balloon { enemy: u64, slot: u64, glyph: u64, dying: bool = false, timer: f32 = 0.0, chain: u64 = 0 }
+pub struct Balloon {
+    enemy: u64
+    slot: u64
+    glyph: u64
+    dying: bool = false
+    timer: f32 = 0.0
+    chain: u64 = 0
+    ox: f32 = 0.0
+    oy: f32 = 0.0
+    fx: f32 = 0.0
+    fy: f32 = 0.0
+    slide: f32 = SLIDE_SECONDS
+}
 
 pub fn square_color(kind: u64) -> u64 {
     if kind == KIND_YELLOW { COLOR_YELLOW_SQUARE } else { COLOR_GREY_SQUARE }
@@ -68,8 +84,47 @@ pub fn balloon_offset(slot: u64, count: u64) -> Pt {
 }
 
 pub fn balloon_center(e: Enemy, b: Balloon) -> Pt {
-    let o = balloon_offset(b.slot, e.balloons)
-    Pt { x: e.x + o.x, y: e.y + o.y }
+    Pt { x: e.x + b.ox, y: e.y + b.oy }
+}
+
+/// Where balloon `b` belongs now: its place among its enemy's remaining balloons, kept centered
+/// above the square.
+pub fn balloon_home(g: Game, b: Balloon) -> Pt {
+    let place: u64 = 0
+    let count: u64 = 0
+    for o in g.balloons {
+        if o.enemy == b.enemy {
+            count += 1
+            if o.slot < b.slot { place += 1 }
+        }
+    }
+    balloon_offset(place, count)
+}
+
+/// Starts the remaining balloons of enemy `id` sliding toward their new places.
+pub fn start_slide(mut g: Game, id: u64) {
+    for b in mut g.balloons {
+        if b.enemy == id {
+            b.fx = b.ox
+            b.fy = b.oy
+            b.slide = 0.0
+        }
+    }
+}
+
+/// Moves every sliding balloon on by `dt` seconds.
+pub fn slide_balloons(mut g: Game, dt: f32) {
+    let homes: Vec<Pt> = []
+    for b in g.balloons { homes.push(balloon_home(g, b)) }
+    let i: u64 = 0
+    for b in mut g.balloons {
+        let home = homes[i]
+        b.slide = std.f32.min(b.slide + dt, SLIDE_SECONDS)
+        let t = std.f32.smoothstep(0.0, 1.0, b.slide / SLIDE_SECONDS)
+        b.ox = b.fx + (home.x - b.fx) * t
+        b.oy = b.fy + (home.y - b.fy) * t
+        i += 1
+    }
 }
 
 /// Half the width an enemy takes up, balloons included.
@@ -110,7 +165,8 @@ pub fn add_enemy(mut g: Game, kind: u64, x: f32, glyphs: [u64]) -> u64 {
     g.next_enemy_id += 1
     g.enemies.push(Enemy { id: id, x: x, y: -SQUARE * 0.5 - 0.005, kind: kind, balloons: glyphs.len() })
     for i in 0..glyphs.len() {
-        g.balloons.push(Balloon { enemy: id, slot: i, glyph: glyphs[i] })
+        let o = balloon_offset(i, glyphs.len())
+        g.balloons.push(Balloon { enemy: id, slot: i, glyph: glyphs[i], ox: o.x, oy: o.y, fx: o.x, fy: o.y })
     }
     id
 }
@@ -205,8 +261,10 @@ pub fn pop_all(mut g: Game, glyph: u64) {
 pub fn step_enemies(mut g: Game, dt: f32) -> bool {
     // Pop balloons whose turn has come.
     let kept: Vec<Balloon> = []
+    let thinned: Vec<u64> = []
     for b in g.balloons {
         if b.dying && b.timer - dt <= 0.0 {
+            if !thinned.contains(b.enemy) { thinned.push(b.enemy) }
             if find_enemy(g, b.enemy) is .Some(e) {
                 let at = balloon_center(e, b)
                 g.pops.push(Pop { x: at.x, y: at.y, age: 0.0, color: glyph_color(b.glyph) })
@@ -220,6 +278,9 @@ pub fn step_enemies(mut g: Game, dt: f32) -> bool {
         }
     }
     g.balloons = kept
+    // The balloons left on each thinned enemy close the gap.
+    for id in thinned { start_slide(mut g, id) }
+    slide_balloons(mut g, dt)
 
     let lost = false
     let alive: Vec<Enemy> = []

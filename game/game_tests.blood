@@ -486,3 +486,26 @@ test "distinct symbols never ask for more than the game has" {
     assert distinct_glyphs(mut g, 5).len() == 4
     assert distinct_glyphs(mut g, 2).len() == 2
 }
+
+test "remaining balloons slide together and stay centered after a pop" {
+    let g = quiet_run()
+    let glyphs: [u64; 3] = [GLYPH_HLINE, GLYPH_V, GLYPH_CARET]
+    let id = place(mut g, KIND_GREY, 0.5, 0.8, glyphs)
+    let e = find_enemy(g, id) ?? Enemy { id: 0, x: 0.0, y: 0.0, kind: 0, balloons: 0 }
+    pop_all(mut g, GLYPH_V)
+    step(mut g, 0.01)
+    assert balloons_left(g, id) == 2
+    // Partway through the slide the outer balloons have moved in, but not all the way.
+    step(mut g, 0.05)
+    let left = g.balloons[0]
+    let want = balloon_offset(0, 2)
+    let start = balloon_offset(0, 3)
+    assert left.ox > start.x && left.ox < want.x
+    for _ in 0..5 { step(mut g, 0.05) }
+    let a = g.balloons[0]
+    let b = g.balloons[1]
+    assert std.f32.abs(a.ox - balloon_offset(0, 2).x) < 0.0001
+    assert std.f32.abs(b.ox - balloon_offset(1, 2).x) < 0.0001
+    assert std.f32.abs(a.ox + b.ox) < 0.0001
+    assert e.id == id
+}
