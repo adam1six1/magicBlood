@@ -24,8 +24,12 @@ pub const MARGIN_BOTTOM: f32 = 40.0
 /// The meter's full value.
 pub const METER_MAX: u64 = 50
 pub const MARGIN_SIDE: f32 = 12.0
-/// Seconds between new enemies.
+/// Seconds between new enemies at the start of a run.
 pub const SPAWN_SECONDS: f32 = 1.5
+/// Every `RAMP_SECONDS` the spawn interval is multiplied by `RAMP_MULTIPLIER` (never below
+/// `MIN_INTERVAL`).
+pub const RAMP_MULTIPLIER: f32 = 0.9
+pub const RAMP_SECONDS: f32 = 5.0
 /// Seconds a pop's ring stays on screen.
 pub const POP_SECONDS: f32 = 0.3
 /// Seconds a released stroke takes to fade out.
@@ -104,8 +108,8 @@ pub struct Game {
     rng: u64 = 0x9e3779b97f4a7c15
     /// Debug-menu tuning (see `debug.blood`); the page saves it on the device.
     spawn_interval: f32 = SPAWN_SECONDS
-    ramp_multiplier: f32 = 1.0
-    ramp_every: f32 = 10.0
+    ramp_multiplier: f32 = RAMP_MULTIPLIER
+    ramp_every: f32 = RAMP_SECONDS
     grey_fall_time: f32 = GREY_FALL_SECONDS
     yellow_fall_time: f32 = YELLOW_FALL_SECONDS
     /// The debug values changed; the next frame asks the page to save them.

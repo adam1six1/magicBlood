@@ -80,8 +80,8 @@ pub fn set_row(mut g: Game, row: u64, v: f32) {
 pub fn reset_settings(mut g: Game) {
     g.spawn_interval = SPAWN_SECONDS
     g.current_interval = SPAWN_SECONDS
-    g.ramp_multiplier = 1.0
-    g.ramp_every = 10.0
+    g.ramp_multiplier = RAMP_MULTIPLIER
+    g.ramp_every = RAMP_SECONDS
     g.grey_fall_time = GREY_FALL_SECONDS
     g.yellow_fall_time = YELLOW_FALL_SECONDS
     g.settings_dirty = true

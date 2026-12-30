@@ -33,35 +33,35 @@ pub fn draw_button(mut out: [u8], mut pen: Pen, b: Rect, label: str) {
     text(mut out, mut pen, b.x + b.w * 0.5, b.y + b.h * 0.5, 22.0, COLOR_TEXT, ALIGN_CENTER, label)
 }
 
-pub fn draw_enemy(mut out: [u8], mut pen: Pen, g: Game, f: Rect, e: Enemy) {
+/// Draws every enemy: strings, then all squares, then all balloons, so a balloon always sits
+/// over every square, its own enemy's or another's.
+pub fn draw_enemies(mut out: [u8], mut pen: Pen, g: Game, f: Rect) {
     let r = BALLOON_RADIUS * f.w
     let side = SQUARE * f.w
-    let sq = on_screen(f, e.x, e.y)
-    let tie = Pt { x: sq.x, y: sq.y - side * 0.5 }
     for b in g.balloons {
-        if b.enemy == e.id {
-            let c = balloon_center(e, b)
-            let at = on_screen(f, c.x, c.y)
-            let line: [Pt; 2] = [Pt { x: at.x, y: at.y + r }, tie]
-            polyline(mut out, mut pen, line, 2.0, COLOR_STRING)
-        }
+        let .Some(e) = find_enemy(g, b.enemy) else { continue }
+        let sq = on_screen(f, e.x, e.y)
+        let c = balloon_center(e, b)
+        let at = on_screen(f, c.x, c.y)
+        let line: [Pt; 2] = [Pt { x: at.x, y: at.y + r }, Pt { x: sq.x, y: sq.y - side * 0.5 }]
+        polyline(mut out, mut pen, line, 2.0, COLOR_STRING)
+    }
+    for e in g.enemies {
+        let sq = on_screen(f, e.x, e.y)
+        box(mut out, mut pen, Rect { x: sq.x - side * 0.5, y: sq.y - side * 0.5, w: side, h: side }, side * 0.12, square_color(e.kind))
     }
     for b in g.balloons {
-        if b.enemy == e.id {
-            let c = balloon_center(e, b)
-            let at = on_screen(f, c.x, c.y)
-            disc(mut out, mut pen, at.x, at.y, r, glyph_color(b.glyph))
-            draw_glyph(mut out, mut pen, b.glyph, at, r)
-        }
+        let .Some(e) = find_enemy(g, b.enemy) else { continue }
+        let c = balloon_center(e, b)
+        let at = on_screen(f, c.x, c.y)
+        disc(mut out, mut pen, at.x, at.y, r, glyph_color(b.glyph))
+        draw_glyph(mut out, mut pen, b.glyph, at, r)
     }
-    box(mut out, mut pen, Rect { x: sq.x - side * 0.5, y: sq.y - side * 0.5, w: side, h: side }, side * 0.12, square_color(e.kind))
 }
 
 pub fn draw_field(mut out: [u8], mut pen: Pen, g: Game) {
     let f = field(g)
-    for e in g.enemies {
-        draw_enemy(mut out, mut pen, g, f, e)
-    }
+    draw_enemies(mut out, mut pen, g, f)
     let r = BALLOON_RADIUS * f.w
     for p in g.pops {
         let t = p.age / POP_SECONDS
