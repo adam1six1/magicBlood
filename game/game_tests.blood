@@ -30,9 +30,9 @@ test "a drawn line pops only line circles" {
     let g = Game.new(390.0, 844.0, 7)
     start_run(mut g)
     g.spawn_timer = 100.0
-    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_LINE })
+    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_HLINE })
     g.circles.push(Circle { x: 0.5, y: 0.5, glyph: GLYPH_V })
-    g.circles.push(Circle { x: 0.8, y: 0.4, glyph: GLYPH_LINE })
+    g.circles.push(Circle { x: 0.8, y: 0.4, glyph: GLYPH_HLINE })
     swipe(mut g, Pt { x: 60.0, y: 600.0 }, Pt { x: 300.0, y: 610.0 })
     for _ in 0..30 { step(mut g, 0.02) }
     assert g.score == 2
@@ -44,10 +44,10 @@ test "matched circles stop and pop lowest first, 0.2 s apart" {
     let g = Game.new(390.0, 844.0, 7)
     start_run(mut g)
     g.spawn_timer = 100.0
-    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_LINE })
-    g.circles.push(Circle { x: 0.5, y: 0.9, glyph: GLYPH_LINE })
-    g.circles.push(Circle { x: 0.8, y: 0.6, glyph: GLYPH_LINE })
-    pop_all(mut g, GLYPH_LINE)
+    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_HLINE })
+    g.circles.push(Circle { x: 0.5, y: 0.9, glyph: GLYPH_HLINE })
+    g.circles.push(Circle { x: 0.8, y: 0.6, glyph: GLYPH_HLINE })
+    pop_all(mut g, GLYPH_HLINE)
     step(mut g, 0.01)
     assert g.score == 1
     assert g.pops_this_step == 1
@@ -70,10 +70,10 @@ test "other circles keep falling during a stagger" {
     let g = Game.new(390.0, 844.0, 7)
     start_run(mut g)
     g.spawn_timer = 100.0
-    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_LINE })
-    g.circles.push(Circle { x: 0.5, y: 0.4, glyph: GLYPH_LINE })
+    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_HLINE })
+    g.circles.push(Circle { x: 0.5, y: 0.4, glyph: GLYPH_HLINE })
     g.circles.push(Circle { x: 0.8, y: 0.5, glyph: GLYPH_V })
-    pop_all(mut g, GLYPH_LINE)
+    pop_all(mut g, GLYPH_HLINE)
     step(mut g, 0.05)
     assert g.circles[1].glyph == GLYPH_V
     assert g.circles[1].y > 0.5
@@ -202,7 +202,7 @@ test "a released stroke takes its symbol's color and fades out" {
     start_run(mut g)
     swipe(mut g, Pt { x: 60.0, y: 600.0 }, Pt { x: 300.0, y: 610.0 })
     assert g.fading.len() > 2
-    assert g.fade_color == COLOR_LINE_CIRCLE
+    assert g.fade_color == COLOR_HLINE_CIRCLE
     for _ in 0..4 { step(mut g, 0.05) }
     assert !g.fading.is_empty()
     for _ in 0..4 { step(mut g, 0.05) }
@@ -220,4 +220,30 @@ test "a stroke that is no symbol fades in the normal color" {
     pointer_up(mut g, Pt { x: 210.0, y: 300.0 })
     assert g.fading.len() > 2
     assert g.fade_color == COLOR_TRAIL
+}
+
+test "a vertical stroke pops vertical lines and not horizontal ones" {
+    let g = Game.new(390.0, 844.0, 7)
+    start_run(mut g)
+    g.spawn_timer = 100.0
+    g.circles.push(Circle { x: 0.2, y: 0.3, glyph: GLYPH_HLINE })
+    g.circles.push(Circle { x: 0.7, y: 0.4, glyph: GLYPH_VLINE })
+    swipe(mut g, Pt { x: 200.0, y: 300.0 }, Pt { x: 210.0, y: 560.0 })
+    assert g.fade_color == COLOR_VLINE_CIRCLE
+    for _ in 0..10 { step(mut g, 0.02) }
+    assert g.score == 1
+    assert g.circles.len() == 1
+    assert g.circles[0].glyph == GLYPH_HLINE
+}
+
+test "all three symbols fall" {
+    let g = Game.new(390.0, 844.0, 11)
+    for _ in 0..60 {
+        spawn(mut g)
+    }
+    let h = g.circles.filter { c => c.glyph == GLYPH_HLINE }.len()
+    let v = g.circles.filter { c => c.glyph == GLYPH_VLINE }.len()
+    let w = g.circles.filter { c => c.glyph == GLYPH_V }.len()
+    assert h > 5 && v > 5 && w > 5
+    assert h + v + w == 60
 }

@@ -17,11 +17,21 @@ priv fn join(a: Vec<Pt>, b: Vec<Pt>) -> Vec<Pt> {
 }
 
 test "a flat stroke is a line" {
-    assert read_stroke(line_from(Pt { x: 20.0, y: 300.0 }, Pt { x: 220.0, y: 310.0 }, 20)) == GLYPH_LINE
+    assert read_stroke(line_from(Pt { x: 20.0, y: 300.0 }, Pt { x: 220.0, y: 310.0 }, 20)) == GLYPH_HLINE
 }
 
-test "a steep stroke is a line too" {
-    assert read_stroke(line_from(Pt { x: 100.0, y: 100.0 }, Pt { x: 130.0, y: 300.0 }, 20)) == GLYPH_LINE
+test "an upright stroke is a vertical line, drawn up or down" {
+    assert read_stroke(line_from(Pt { x: 100.0, y: 100.0 }, Pt { x: 130.0, y: 300.0 }, 20)) == GLYPH_VLINE
+    assert read_stroke(line_from(Pt { x: 130.0, y: 300.0 }, Pt { x: 100.0, y: 100.0 }, 20)) == GLYPH_VLINE
+}
+
+test "a flat stroke drawn right to left is still a horizontal line" {
+    assert read_stroke(line_from(Pt { x: 300.0, y: 200.0 }, Pt { x: 100.0, y: 260.0 }, 20)) == GLYPH_HLINE
+}
+
+test "a steep diagonal matches neither line" {
+    assert read_stroke(line_from(Pt { x: 100.0, y: 100.0 }, Pt { x: 250.0, y: 250.0 }, 20)) == GLYPH_NONE
+    assert read_stroke(line_from(Pt { x: 100.0, y: 100.0 }, Pt { x: 200.0, y: 300.0 }, 20)) == GLYPH_NONE
 }
 
 test "a V drawn left to right" {

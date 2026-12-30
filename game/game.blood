@@ -32,8 +32,9 @@ pub const MAX_STROKE_POINTS: u64 = 512
 pub const COLOR_BG: u64 = 0x14161fff
 pub const COLOR_TEXT: u64 = 0xf2f2f7ff
 pub const COLOR_DIM: u64 = 0x9a9cb0ff
-pub const COLOR_LINE_CIRCLE: u64 = 0x2ec4b6ff
+pub const COLOR_HLINE_CIRCLE: u64 = 0x2ec4b6ff
 pub const COLOR_V_CIRCLE: u64 = 0xf2b84bff
+pub const COLOR_VLINE_CIRCLE: u64 = 0xff6f61ff
 pub const COLOR_GLYPH: u64 = 0xffffffff
 pub const COLOR_TRAIL: u64 = 0xffffffcc
 pub const COLOR_BUTTON: u64 = 0x2a2d3dff
@@ -257,7 +258,13 @@ pub fn pointer_cancel(mut g: Game) {
 }
 
 pub fn circle_color(glyph: u64) -> u64 {
-    if glyph == GLYPH_LINE { COLOR_LINE_CIRCLE } else { COLOR_V_CIRCLE }
+    if glyph == GLYPH_HLINE {
+        COLOR_HLINE_CIRCLE
+    } else if glyph == GLYPH_VLINE {
+        COLOR_VLINE_CIRCLE
+    } else {
+        COLOR_V_CIRCLE
+    }
 }
 
 /// Stops every falling circle showing `glyph` and lines them up to pop one at a time,
@@ -293,7 +300,8 @@ pub fn pop_all(mut g: Game, glyph: u64) {
 pub fn spawn(mut g: Game) {
     let left = CIRCLE_RADIUS + 0.02
     let x = left + next_unit(mut g) * (1.0 - 2.0 * left)
-    let glyph = if next_unit(mut g) < 0.5 { GLYPH_LINE } else { GLYPH_V }
+    let pick = next_unit(mut g) * 3.0
+    let glyph = if pick < 1.0 { GLYPH_HLINE } else if pick < 2.0 { GLYPH_VLINE } else { GLYPH_V }
     g.circles.push(Circle { x: x, y: CIRCLE_RADIUS, glyph: glyph })
 }
 

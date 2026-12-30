@@ -5,8 +5,12 @@ namespace magicblood
 pub struct Pt { x: f32, y: f32 }
 
 pub const GLYPH_NONE: u64 = 0
-pub const GLYPH_LINE: u64 = 1
+pub const GLYPH_HLINE: u64 = 1
 pub const GLYPH_V: u64 = 2
+pub const GLYPH_VLINE: u64 = 3
+
+/// How far (in degrees) a line may tilt from flat or upright and still count.
+pub const LINE_TILT_DEGREES: f32 = 25.0
 
 /// Strokes shorter than this (in CSS pixels) are taps or slips, not symbols.
 pub const MIN_STROKE: f32 = 40.0
@@ -48,7 +52,9 @@ pub fn farthest(pts: [Pt], from: u64, to: u64) -> (u64, f32) {
 
 /// Which symbol a finished stroke is. Screen y grows downward, so a V's corner has the largest y.
 ///
-/// - **Line:** a straight stroke in any direction.
+/// - **Horizontal line:** a straight stroke within `LINE_TILT_DEGREES` of flat, either direction.
+/// - **Vertical line:** a straight stroke within `LINE_TILT_DEGREES` of upright, up or down.
+///   Straight strokes at a steeper diagonal match neither.
 /// - **V:** two fairly straight arms meeting at one corner, the corner below both ends and the
 ///   ends on opposite sides of it. Either drawing direction works.
 pub fn read_stroke(pts: [Pt]) -> u64 {
@@ -62,7 +68,10 @@ pub fn read_stroke(pts: [Pt]) -> u64 {
     let (k, far) = farthest(pts, 0, n - 1)
 
     if far <= 0.12 * total && chord >= 0.75 * total {
-        return GLYPH_LINE
+        let tilt = std.f32.atan2(std.f32.abs(last.y - first.y), std.f32.abs(last.x - first.x)) * 180.0 / std.f32.PI
+        if tilt <= LINE_TILT_DEGREES { return GLYPH_HLINE }
+        if tilt >= 90.0 - LINE_TILT_DEGREES { return GLYPH_VLINE }
+        return GLYPH_NONE
     }
 
     let corner = pts[k]

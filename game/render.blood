@@ -4,8 +4,11 @@ namespace magicblood
 pub fn draw_glyph(mut out: [u8], mut pen: Pen, glyph: u64, c: Pt, r: f32) {
     let s = r * 0.5
     let width = std.f32.max(r * 0.16, 4.0)
-    if glyph == GLYPH_LINE {
+    if glyph == GLYPH_HLINE {
         let pts: [Pt; 2] = [Pt { x: c.x - s, y: c.y }, Pt { x: c.x + s, y: c.y }]
+        polyline(mut out, mut pen, pts, width, COLOR_GLYPH)
+    } else if glyph == GLYPH_VLINE {
+        let pts: [Pt; 2] = [Pt { x: c.x, y: c.y - s }, Pt { x: c.x, y: c.y + s }]
         polyline(mut out, mut pen, pts, width, COLOR_GLYPH)
     } else {
         let pts: [Pt; 3] = [
