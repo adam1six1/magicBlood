@@ -1,0 +1,298 @@
+/// Glyph Maker, the third entry in the collection (Adam, Jan 1): not a game, a place to draw
+/// glyphs. A drawing pad with Undo and Clear; a live read-out of what the games' recognizer makes
+/// of the latest stroke, with how closely it matches each symbol's clean shape; after lifting,
+/// the stroke over that shape with the points compared; and Copy image, which puts a PNG of the
+/// drawing on the clipboard. Its debug menu holds the stroke-reading values.
+namespace magicblood
+
+pub const MAKER_DEBUG_KEY: str = "glyphmaker.debug"
+/// Its debug values are the shared Drawing rows, ids 0 to 4 (`SH_TILT` to `SH_BEND`).
+pub const MAKER_ROWS: u64 = 5
+/// Points a stroke is resampled to when compared with a symbol's shape.
+pub const MATCH_POINTS: u64 = 32
+/// Longest side of a copied image, in pixels.
+pub const IMAGE_SIZE: f32 = 512.0
+
+pub const COLOR_PAD: u64 = 0x1b1e2bff
+pub const COLOR_INK: u64 = 0xf2f2f7ff
+
+pub struct Maker {
+    /// Finished strokes, in pad units (0 to 1 across the pad).
+    strokes: Vec<Vec<Pt>> = []
+    tune: Vec<f32> = []
+    settings_dirty: bool = false
+    /// Copy image was pressed; the page takes the picture right after the tap.
+    image_requested: bool = false
+}
+
+pub fn Maker.new() -> Maker { Maker { tune: tune_defaults(maker_tunes()) } }
+
+pub fn maker_tunes() -> Vec<Tune> {
+    let all: Vec<Tune> = []
+    for k in 0..MAKER_ROWS { all.push(shared_tune(k)) }
+    all
+}
+
+pub fn maker_order() -> Vec<u64> { [0, 1, 2, 3, 4] }
+
+pub fn maker_set_row(mut g: Maker, id: u64, v: f32) {
+    if id >= MAKER_ROWS { return }
+    g.tune[id] = tune_fix(shared_tune(id), v)
+    g.settings_dirty = true
+}
+
+pub fn maker_type_row(mut g: Maker, id: u64, typed: str) {
+    if id >= MAKER_ROWS { return }
+    if tune_parse(shared_tune(id), typed) is .Some(v) { maker_set_row(mut g, id, v) }
+}
+
+pub fn maker_reset_settings(mut g: Maker) {
+    g.tune = tune_defaults(maker_tunes())
+    g.settings_dirty = true
+}
+
+pub fn maker_settings_text(g: Maker) -> str {
+    tunes_text(maker_tunes(), g.tune.view_of(), maker_order().view_of())
+}
+
+pub fn maker_load_saved(mut g: Maker, key: str, value: str) {
+    if key != MAKER_DEBUG_KEY { return }
+    for (id, v) in tunes_read(maker_tunes(), value) { maker_set_row(mut g, id, v) }
+    g.settings_dirty = false
+}
+
+pub fn maker_recog(g: Maker) -> Recog { recog_from(g.tune.view_of(), 0) }
+
+// ── Layout ────────────────────────────────────────────────────────────────────────────────────
+
+/// Height of the read-out above the pad.
+pub const READOUT: f32 = 96.0
+
+/// The drawing pad: a square under the read-out, above the button row.
+pub fn pad_rect(w: f32, h: f32) -> Rect {
+    let top = HUD_TOP + READOUT
+    let side = std.f32.max(std.f32.min(w - 24.0, h - top - 100.0), 80.0)
+    Rect { x: (w - side) * 0.5, y: top, w: side, h: side }
+}
+
+/// The buttons under the pad: Undo, Clear, Copy image.
+pub fn maker_button_rect(w: f32, h: f32, i: u64) -> Rect {
+    let pad = pad_rect(w, h)
+    let gap: f32 = 10.0
+    let bw = (pad.w - 2.0 * gap) / 3.0
+    Rect { x: pad.x + i.to_f32() * (bw + gap), y: pad.y + pad.h + 16.0, w: bw, h: 52.0 }
+}
+
+pub fn to_pad(pad: Rect, p: Pt) -> Pt { Pt { x: (p.x - pad.x) / pad.w, y: (p.y - pad.y) / pad.w } }
+pub fn from_pad(pad: Rect, p: Pt) -> Pt { Pt { x: pad.x + p.x * pad.w, y: pad.y + p.y * pad.w } }
+
+// ── Drawing ───────────────────────────────────────────────────────────────────────────────────
+
+/// Keeps a finished stroke (given in screen pixels).
+pub fn maker_add_stroke(mut g: Maker, pad: Rect, pts: [Pt]) {
+    let kept: Vec<Pt> = []
+    for p in pts { kept.push(to_pad(pad, p)) }
+    g.strokes.push(kept)
+}
+
+pub fn maker_undo(mut g: Maker) {
+    if g.strokes.is_empty() { return }
+    g.strokes.truncate(g.strokes.len() - 1)
+}
+
+pub fn maker_clear(mut g: Maker) { g.strokes.clear() }
+
+// ── Matching ──────────────────────────────────────────────────────────────────────────────────
+
+/// `pts` resampled to `n` points spaced evenly along its length.
+pub fn resample(pts: [Pt], n: u64) -> Vec<Pt> {
+    let out: Vec<Pt> = []
+    if pts.len() == 0 { return out }
+    let total = path_len(pts)
+    if pts.len() == 1 || total <= 0.0 {
+        for _ in 0..n { out.push(pts[0]) }
+        return out
+    }
+    let gap = total / (n - 1).to_f32()
+    out.push(pts[0])
+    let walked: f32 = 0.0
+    let next = gap
+    for i in 1..pts.len() {
+        let a = pts[i - 1]
+        let b = pts[i]
+        let seg = dist(a, b)
+        while seg > 0.0 && walked + seg >= next && out.len() < n - 1 {
+            let t = (next - walked) / seg
+            out.push(Pt { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+            next += gap
+        }
+        walked += seg
+    }
+    while out.len() < n { out.push(pts[pts.len() - 1]) }
+    out
+}
+
+/// Points moved so their middle is (0, 0) and their longer side is 1, keeping their shape.
+pub fn normalize(pts: [Pt]) -> Vec<Pt> {
+    let (lo, hi) = bounds(pts)
+    let size = std.f32.max(std.f32.max(hi.x - lo.x, hi.y - lo.y), 0.0001)
+    let cx = (lo.x + hi.x) * 0.5
+    let cy = (lo.y + hi.y) * 0.5
+    let out: Vec<Pt> = []
+    for p in pts { out.push(Pt { x: (p.x - cx) / size, y: (p.y - cy) / size }) }
+    out
+}
+
+/// The smallest box around `pts`: its top-left and bottom-right corners.
+pub fn bounds(pts: [Pt]) -> (Pt, Pt) {
+    let lo = Pt { x: 1000000.0, y: 1000000.0 }
+    let hi = Pt { x: -1000000.0, y: -1000000.0 }
+    for p in pts {
+        lo = Pt { x: std.f32.min(lo.x, p.x), y: std.f32.min(lo.y, p.y) }
+        hi = Pt { x: std.f32.max(hi.x, p.x), y: std.f32.max(hi.y, p.y) }
+    }
+    (lo, hi)
+}
+
+/// A symbol's clean shape, in a box from -0.5 to 0.5 (the same shapes the balloons show).
+pub fn glyph_shape(glyph: u64) -> Vec<Pt> {
+    if glyph == GLYPH_HLINE {
+        [Pt { x: -0.5, y: 0.0 }, Pt { x: 0.5, y: 0.0 }]
+    } else if glyph == GLYPH_VLINE {
+        [Pt { x: 0.0, y: -0.5 }, Pt { x: 0.0, y: 0.5 }]
+    } else if glyph == GLYPH_CARET {
+        [Pt { x: -0.5, y: 0.39 }, Pt { x: 0.0, y: -0.39 }, Pt { x: 0.5, y: 0.39 }]
+    } else {
+        [Pt { x: -0.5, y: -0.39 }, Pt { x: 0.0, y: 0.39 }, Pt { x: 0.5, y: -0.39 }]
+    }
+}
+
+/// How closely a stroke matches `glyph`'s clean shape, 0 to 100: both are resampled and scaled
+/// to the same size, then compared point by point, in whichever direction fits better.
+pub fn match_percent(pts: [Pt], glyph: u64) -> f32 {
+    if pts.len() < 2 { return 0.0 }
+    let a = normalize(resample(pts, MATCH_POINTS).view_of())
+    let shape = glyph_shape(glyph)
+    let b = normalize(resample(shape.view_of(), MATCH_POINTS).view_of())
+    let forward: f32 = 0.0
+    let backward: f32 = 0.0
+    for i in 0..MATCH_POINTS {
+        forward += dist(a[i], b[i])
+        backward += dist(a[i], b[MATCH_POINTS - 1 - i])
+    }
+    let d = std.f32.min(forward, backward) / MATCH_POINTS.to_f32()
+    std.f32.clamp((1.0 - d / 0.35) * 100.0, 0.0, 100.0)
+}
+
+/// The symbols in order of how closely `pts` matches them, best first, with their percent.
+pub fn ranked_matches(pts: [Pt]) -> Vec<(u64, f32)> {
+    let all: Vec<(u64, f32)> = []
+    for glyph in all_glyphs() { all.push((glyph, match_percent(pts, glyph))) }
+    let sorted: Vec<(u64, f32)> = []
+    while !all.is_empty() {
+        let best = loop (i: u64 = 0, at: u64 = 0) {
+            if i >= all.len() { break at }
+            continue(i + 1, if all[i].1 > all[at].1 { i } else { at })
+        }
+        sorted.push(all.swap_remove(best) ?? (GLYPH_V, 0.0))
+    }
+    sorted
+}
+
+// ── Screen ────────────────────────────────────────────────────────────────────────────────────
+
+/// The stroke the read-out describes: the one being drawn, else the latest, in screen pixels.
+pub fn readout_stroke(g: Maker, pad: Rect, live: [Pt]) -> Vec<Pt> {
+    let pts: Vec<Pt> = []
+    if live.len() >= 2 {
+        for p in live { pts.push(p) }
+    } else if !g.strokes.is_empty() {
+        for p in g.strokes[g.strokes.len() - 1] { pts.push(from_pad(pad, p)) }
+    }
+    pts
+}
+
+pub fn draw_maker(mut out: [u8], mut pen: Pen, g: Maker, w: f32, h: f32, live: [Pt], drawing: bool) {
+    let pad = pad_rect(w, h)
+    box(mut out, mut pen, pad, 16.0, COLOR_PAD)
+    box_outline(mut out, mut pen, pad, 16.0, 2.0, COLOR_BOUND)
+    let pts = readout_stroke(g, pad, live)
+    let mid = w * 0.5
+    if pts.len() < 2 {
+        text(mut out, mut pen, mid, HUD_TOP + 30.0, 22.0, COLOR_TEXT, ALIGN_CENTER, "Draw a glyph")
+        text(mut out, mut pen, mid, HUD_TOP + 60.0, 14.0, COLOR_DIM, ALIGN_CENTER, "The latest stroke is read like in the games")
+    } else {
+        let read = read_stroke_with(pts.view_of(), maker_recog(g))
+        let ranked = ranked_matches(pts.view_of())
+        let headline = if read == GLYPH_NONE { "Reads as nothing" } else { "Reads as ${glyph_name(read)}" }
+        text(mut out, mut pen, mid, HUD_TOP + 26.0, 22.0, if read == GLYPH_NONE { COLOR_DIM } else { glyph_color(read) }, ALIGN_CENTER, headline)
+        let first = ranked[0]
+        let second = ranked[1]
+        text(mut out, mut pen, mid, HUD_TOP + 54.0, 14.0, COLOR_DIM, ALIGN_CENTER,
+            "Closest shape: ${glyph_name(first.0)}, ${std.f32.round(first.1).to_u64()}%")
+        text(mut out, mut pen, mid, HUD_TOP + 76.0, 14.0, COLOR_DIM, ALIGN_CENTER,
+            "Next: ${glyph_name(second.0)}, ${std.f32.round(second.1).to_u64()}%")
+        // After lifting: the clean shape under the stroke, and the points compared with it.
+        if !drawing {
+            let shown = if read == GLYPH_NONE { first.0 } else { read }
+            let (lo, hi) = bounds(pts.view_of())
+            let size = std.f32.max(std.f32.max(hi.x - lo.x, hi.y - lo.y), 1.0)
+            let cx = (lo.x + hi.x) * 0.5
+            let cy = (lo.y + hi.y) * 0.5
+            let shape: Vec<Pt> = []
+            for p in glyph_shape(shown) { shape.push(Pt { x: cx + p.x * size, y: cy + p.y * size }) }
+            polyline(mut out, mut pen, shape.view_of(), 14.0, (glyph_color(shown) & 0xffffff00) | 0x50)
+        }
+    }
+    for s in g.strokes {
+        let screen: Vec<Pt> = []
+        for p in s { screen.push(from_pad(pad, p)) }
+        if screen.len() >= 2 { polyline(mut out, mut pen, screen.view_of(), 6.0, COLOR_INK) }
+    }
+    if !drawing && pts.len() >= 2 {
+        for p in resample(pts.view_of(), MATCH_POINTS) { disc(mut out, mut pen, p.x, p.y, 3.0, COLOR_HIT_OK) }
+    }
+    let labels: [str; 3] = ["Undo", "Clear", "Copy image"]
+    for i in 0..3 { draw_small_button(mut out, mut pen, maker_button_rect(w, h, i), labels[i]) }
+}
+
+/// A button with a smaller label, for three across.
+pub fn draw_small_button(mut out: [u8], mut pen: Pen, b: Rect, label: str) {
+    box(mut out, mut pen, b, 14.0, COLOR_BUTTON)
+    box_outline(mut out, mut pen, b, 14.0, 2.0, COLOR_BUTTON_EDGE)
+    text(mut out, mut pen, b.x + b.w * 0.5, b.y + b.h * 0.5, 17.0, COLOR_TEXT, ALIGN_CENTER, label)
+}
+
+/// The picture Copy image puts on the clipboard: the strokes in white on the app's background,
+/// cropped around them with a margin, at most `IMAGE_SIZE` on a side. Written as two words (the
+/// width and height) followed by draw commands. Returns the bytes used (0 with nothing drawn).
+pub fn maker_image(mut out: [u8], g: Maker) -> u64 {
+    let all: Vec<Pt> = []
+    for s in g.strokes { for p in s { all.push(p) } }
+    if all.len() < 2 || out.len() < 8 { return 0 }
+    let (lo, hi) = bounds(all.view_of())
+    let span = std.f32.max(std.f32.max(hi.x - lo.x, hi.y - lo.y), 0.05)
+    let margin = span * 0.15 + 0.02
+    let bw = hi.x - lo.x + 2.0 * margin
+    let bh = hi.y - lo.y + 2.0 * margin
+    let scale = IMAGE_SIZE / std.f32.max(bw, bh)
+    let iw = std.f32.round(bw * scale)
+    let ih = std.f32.round(bh * scale)
+    let pen = Pen { n: 8 }
+    put_word(mut out, 0, iw.to_u64())
+    put_word(mut out, 4, ih.to_u64())
+    clear(mut out, mut pen, COLOR_BG)
+    for s in g.strokes {
+        let pts: Vec<Pt> = []
+        for p in s { pts.push(Pt { x: (p.x - lo.x + margin) * scale, y: (p.y - lo.y + margin) * scale }) }
+        if pts.len() >= 2 { polyline(mut out, mut pen, pts.view_of(), std.f32.max(IMAGE_SIZE / 40.0, 6.0), COLOR_INK) }
+    }
+    pen.n
+}
+
+priv fn put_word(mut out: [u8], at: u64, v: u64) {
+    out[at] = (v & 255).to_u8()
+    out[at + 1] = ((v >> 8) & 255).to_u8()
+    out[at + 2] = ((v >> 16) & 255).to_u8()
+    out[at + 3] = ((v >> 24) & 255).to_u8()
+}

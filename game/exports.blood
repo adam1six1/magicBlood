@@ -111,8 +111,21 @@ pub fn mb_frame(handle: u64, dt: f32, mut out: [u8]) -> u32 {
     a.arena.settings_dirty = false
     a.arena.best_dirty = false
     a.arena.prefs_dirty = false
+    a.maker.settings_dirty = false
     let _ = std.hot.try_box_put(handle, move a)
     used.to_u32()
+}
+
+/// Glyph Maker's Copy image: when it was just pressed, writes the picture (width and height
+/// words, then draw commands) into `out` and returns its length; otherwise 0. The page asks right
+/// after each tap, while the browser still counts it as the player's own action.
+@export("mb_image")
+pub fn mb_image(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(a) = std.hot.try_box_take<App>(handle) else { return 0 }
+    let n = if a.maker.image_requested { maker_image(mut out, a.maker) } else { 0 }
+    a.maker.image_requested = false
+    let _ = std.hot.try_box_put(handle, move a)
+    n.to_u32()
 }
 
 /// How many samples sound `id` needs at `rate` samples per second.
@@ -143,6 +156,7 @@ pub fn root(flag: u32) -> u32 {
         let buf: [u8; 4] = [0u8, 0u8, 0u8, 0u8]
         let _ = mb_storage_keys(mut buf)
         let _ = mb_take_clipboard(h, mut buf)
+        let _ = mb_image(h, mut buf)
         let _ = mb_frame(h, 0.016, mut buf)
         let samples: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
         let _ = mb_sound_len(1, 48000.0)

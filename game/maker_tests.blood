@@ -1,0 +1,117 @@
+namespace magicblood
+
+priv fn maker_app() -> App {
+    let a = App.new(390.0, 844.0, 7)
+    open_link(mut a, "glyph-maker")
+    a.clicks_pending = 0
+    a
+}
+
+priv fn maker_draw(mut a: App, pts: [Pt]) {
+    pointer_down(mut a, 1, pts[0])
+    for i in 1..pts.len() { pointer_move(mut a, 1, pts[i]) }
+    pointer_up(mut a, 1, pts[pts.len() - 1])
+}
+
+priv fn v_stroke(pad: Rect) -> Vec<Pt> {
+    let pts: Vec<Pt> = []
+    for k in 0..11 { pts.push(Pt { x: pad.x + 60.0 + k.to_f32() * 12.0, y: pad.y + 80.0 + k.to_f32() * 18.0 }) }
+    for k in 1..11 { pts.push(Pt { x: pad.x + 180.0 + k.to_f32() * 12.0, y: pad.y + 260.0 - k.to_f32() * 18.0 }) }
+    pts
+}
+
+test "Glyph Maker is third in the list and opens straight to the pad" {
+    assert GAME_COUNT == 3
+    assert game_name(GAME_MAKER) == "Glyph Maker"
+    let a = App.new(390.0, 844.0, 7)
+    tap_at(mut a, Pt { x: 195.0, y: home_buttons_top(a) + 29.0 })
+    tap_at(mut a, Pt { x: 195.0, y: list_buttons_top(a) + 2.0 * 74.0 + 29.0 })
+    assert a.screen == SCREEN_PLAY
+    assert a.current == GAME_MAKER
+    assert !game_has_score(a)
+    let b = maker_app()
+    assert b.current == GAME_MAKER && b.screen == SCREEN_PLAY
+}
+
+test "strokes on the pad are kept; Undo and Clear take them away" {
+    let a = maker_app()
+    let pad = pad_rect(a.w, a.h)
+    maker_draw(mut a, v_stroke(pad).view_of())
+    maker_draw(mut a, v_stroke(pad).view_of())
+    assert a.maker.strokes.len() == 2
+    assert a.fading.is_empty()
+    tap_at(mut a, center(maker_button_rect(a.w, a.h, 0)))
+    assert a.maker.strokes.len() == 1
+    tap_at(mut a, center(maker_button_rect(a.w, a.h, 1)))
+    assert a.maker.strokes.is_empty()
+    // Undo on an empty pad does nothing.
+    tap_at(mut a, center(maker_button_rect(a.w, a.h, 0)))
+    assert a.maker.strokes.is_empty()
+    // A stroke that starts off the pad isn't kept.
+    let off: Vec<Pt> = []
+    for k in 0..20 { off.push(Pt { x: 20.0 + k.to_f32() * 15.0, y: 100.0 }) }
+    maker_draw(mut a, off.view_of())
+    assert a.maker.strokes.is_empty()
+}
+
+test "the closest shape ranks the right symbol first" {
+    let pad = Rect { x: 0.0, y: 0.0, w: 400.0, h: 400.0 }
+    let v = v_stroke(pad)
+    let ranked = ranked_matches(v.view_of())
+    assert ranked[0].0 == GLYPH_V
+    assert ranked[0].1 > 80.0
+    assert ranked[ranked.len() - 1].1 < ranked[0].1
+    let line: Vec<Pt> = []
+    for k in 0..20 { line.push(Pt { x: k.to_f32() * 10.0, y: 100.0 }) }
+    assert ranked_matches(line.view_of())[0].0 == GLYPH_HLINE
+    // Drawn either way, a line matches the same.
+    let back: Vec<Pt> = []
+    for k in 0..20 { back.push(Pt { x: 190.0 - k.to_f32() * 10.0, y: 100.0 }) }
+    assert std.f32.abs(match_percent(line.view_of(), GLYPH_HLINE) - match_percent(back.view_of(), GLYPH_HLINE)) < 0.5
+}
+
+test "Copy image asks for a picture of the strokes, cropped and at most 512 on a side" {
+    let a = maker_app()
+    let buf: [u8; 65536] = [0u8; 65536]
+    tap_at(mut a, center(maker_button_rect(a.w, a.h, 2)))
+    assert !a.maker.image_requested
+    maker_draw(mut a, v_stroke(pad_rect(a.w, a.h)).view_of())
+    tap_at(mut a, center(maker_button_rect(a.w, a.h, 2)))
+    assert a.maker.image_requested
+    let n = maker_image(mut buf, a.maker)
+    assert n > 16
+    let w = word_at(buf, 0, 0)
+    let h = word_at(buf, 0, 1)
+    assert w <= 512 && h <= 512 && (w == 512 || h == 512)
+    assert buf[8].to_u64() == OP_CLEAR
+}
+
+test "Glyph Maker's menu is its Drawing values, which change the read-out live" {
+    let a = maker_app()
+    press_button(mut a, BUTTON_DEBUG)
+    let items = debug_items(a)
+    assert items.len() == 6
+    assert items[0].kind == ITEM_SECTION && items[0].label == "Drawing"
+    debug_type(mut a, SH_TILT, "35")
+    assert game_recog(a).tilt == 35.0
+    assert a.maker.settings_dirty
+    assert debug_settings_text(a).contains("Line Tilt: 35\n")
+    let b = App.new(390.0, 844.0, 1)
+    load(mut b, MAKER_DEBUG_KEY, "Line Tilt: 30")
+    assert b.maker.tune[SH_TILT] == 30.0
+    press_button(mut a, BUTTON_BACK)
+    press_button(mut a, BUTTON_PAUSE)
+    assert pause_buttons(a).len() == 2
+}
+
+test "the pad draws with a stroke being drawn and after lifting" {
+    let a = maker_app()
+    let buf: [u8; 65536] = [0u8; 65536]
+    assert render(mut buf, a) > 0
+    let v = v_stroke(pad_rect(a.w, a.h))
+    pointer_down(mut a, 1, v[0])
+    for i in 1..v.len() { pointer_move(mut a, 1, v[i]) }
+    assert render(mut buf, a) > 0
+    pointer_up(mut a, 1, v[v.len() - 1])
+    assert render(mut buf, a) > 0
+}

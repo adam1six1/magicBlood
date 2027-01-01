@@ -106,6 +106,7 @@ pub fn draw_meter(mut out: [u8], mut pen: Pen, g: MagicBlood, f: Rect) {
 }
 
 pub fn draw_score(mut out: [u8], mut pen: Pen, a: App) {
+    if !game_has_score(a) { return }
     text(mut out, mut pen, 20.0, 36.0, 28.0, COLOR_TEXT, ALIGN_LEFT, "${game_score(a)}")
 }
 
@@ -146,6 +147,14 @@ pub fn draw_game(mut out: [u8], mut pen: Pen, a: App) {
         let show = held || place != STICK_FLOATING
         draw_arena(mut out, mut pen, a.arena, a.w, a.h, show, center, knob)
     }
+    if a.current == GAME_MAKER {
+        let live: Vec<Pt> = []
+        if a.pressing && a.on_pad { for p in a.stroke { live.push(p) } }
+        draw_maker(mut out, mut pen, a.maker, a.w, a.h, live.view_of(), a.pressing && a.on_pad)
+        if a.copied_timer > 0.0 {
+            draw_small_button(mut out, mut pen, maker_button_rect(a.w, a.h, 2), "Copied")
+        }
+    }
 }
 
 /// Sounds and saves the current game asked for this frame.
@@ -166,6 +175,7 @@ pub fn game_requests(mut out: [u8], mut pen: Pen, a: App) {
     if g.settings_dirty { save(mut out, mut pen, ARENA_DEBUG_KEY, arena_settings_text(g)) }
     if g.best_dirty { save(mut out, mut pen, ARENA_BEST_KEY, "${g.best}") }
     if g.prefs_dirty { save(mut out, mut pen, ARENA_SETTINGS_KEY, arena_prefs_text(g)) }
+    if a.maker.settings_dirty { save(mut out, mut pen, MAKER_DEBUG_KEY, maker_settings_text(a.maker)) }
 }
 
 pub fn pause_label(b: u64) -> str {
@@ -182,6 +192,7 @@ pub fn pause_label(b: u64) -> str {
 
 /// While playing: a note when Invincible is on, and the live stats when Show Stats is on.
 pub fn draw_debug_overlay(mut out: [u8], mut pen: Pen, a: App) {
+    if a.current == GAME_MAKER { return }
     let y: f32 = 70.0
     if game_shared_on(a, SH_INVINCIBLE) {
         text(mut out, mut pen, 20.0, y, 13.0, COLOR_HIT_NO, ALIGN_LEFT, "Invincible")

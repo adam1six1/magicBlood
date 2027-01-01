@@ -309,6 +309,47 @@ function copyPending(e, game) {
   }
 }
 
+// Glyph Maker's Copy image: right after a tap, asks Blood whether the tap asked for a picture.
+// Blood writes its width, height and draw commands (only CLEAR and POLYLINE); the page draws them
+// on a spare canvas and puts the PNG on the clipboard. The clipboard write starts inside the tap,
+// as iOS requires, with the picture handed over as a promise.
+const IMAGE_CAPACITY = 1 << 16;
+function copyImagePending(e, game) {
+  const ptr = e.blood_alloc(IMAGE_CAPACITY, 16) >>> 0;
+  if (!ptr) return;
+  const bytes = e.mb_image(game, ptr, IMAGE_CAPACITY);
+  const q = bytes ? new Int32Array(e.memory.buffer, ptr, bytes >> 2).slice() : null;
+  e.blood_free(ptr, IMAGE_CAPACITY);
+  if (!q || !navigator.clipboard || typeof ClipboardItem === 'undefined') return;
+  const picture = document.createElement('canvas');
+  picture.width = q[0];
+  picture.height = q[1];
+  const c = picture.getContext('2d');
+  let i = 2;
+  while (i < q.length) {
+    if (q[i] === 1) { // CLEAR color
+      c.fillStyle = css(q[i + 1] >>> 0);
+      c.fillRect(0, 0, picture.width, picture.height);
+      i += 2;
+    } else if (q[i] === 4) { // POLYLINE width color count points
+      const count = q[i + 3];
+      c.strokeStyle = css(q[i + 2] >>> 0);
+      c.lineWidth = q[i + 1] / 4;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.beginPath();
+      c.moveTo(q[i + 4] / 4, q[i + 5] / 4);
+      for (let k = 1; k < count; k++) c.lineTo(q[i + 4 + 2 * k] / 4, q[i + 5 + 2 * k] / 4);
+      c.stroke();
+      i += 4 + 2 * count;
+    } else {
+      break;
+    }
+  }
+  const png = new Promise((resolve, reject) => picture.toBlob((b) => (b ? resolve(b) : reject(new Error('no image'))), 'image/png'));
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).catch(() => { /* copying was refused */ });
+}
+
 async function main() {
   const { exports: e } = await load();
   if (e.__wasm_call_ctors) e.__wasm_call_ctors();
@@ -367,7 +408,7 @@ async function main() {
     fingers.delete(ev.pointerId);
     if (kind === 2) unlockAudio();
     e.mb_pointer(game, id, kind, ...at(ev));
-    if (kind === 2) copyPending(e, game);
+    if (kind === 2) { copyPending(e, game); copyImagePending(e, game); }
   };
   canvas.addEventListener('pointerup', end(2));
   canvas.addEventListener('pointercancel', end(3));

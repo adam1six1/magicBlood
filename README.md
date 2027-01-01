@@ -1,10 +1,11 @@
 # Magic Blood
 
-Mad Games: a small collection of games for phone browsers, written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. So far: Magic Blood and Glyph Arena.
+Mad Games: a small collection of games for phone browsers, written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. So far: Magic Blood, Glyph Arena and Glyph Maker.
 
 - **Home screen:** Play (opens the list of games) and Refresh.
 - **Game list:** tapping a game starts it straight away.
-- **Game links:** `?game=magic-blood` and `?game=glyph-arena` start a game directly.
+- **Game links:** `?game=magic-blood`, `?game=glyph-arena` and `?game=glyph-maker` open an entry directly.
+- **Debug menu:** the Debug button beside pause opens every tuning value plus tools (time scale, invincible, pause spawning, spawn on demand, clear, hitboxes, stats).
 
 ## Magic Blood
 
@@ -18,6 +19,10 @@ Enemies are squares hanging from balloons, sliding down from behind the ceiling.
 A top-down round arena. Steer your circle with the joystick under the arena. Circles with symbols come out from under the border and chase you. Draw a symbol with another finger to pop every circle showing it; if one touches you, the run is over. Settings on the pause screen moves the joystick: bottom left, center or right, or floating (it appears wherever your thumb lands under the arena).
 
 The joystick art is from Kenney's Mobile Controls (www.kenney.nl), CC0; see `web/art/License.txt`.
+
+## Glyph Maker
+
+Not a game: a pad to draw glyphs on. It shows what the games would read your latest stroke as and how closely it matches each symbol, and Copy image puts a PNG of your drawing on the clipboard.
 
 ## How it's built
 

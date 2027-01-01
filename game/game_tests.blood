@@ -67,7 +67,7 @@ test "the app opens on the home screen; Play lists the games" {
     assert a.screen == SCREEN_HOME
     tap(mut a, center(button_rect(a, home_buttons_top(a), 0)))
     assert a.screen == SCREEN_LIST
-    assert GAME_COUNT == 2
+    assert GAME_COUNT == 3
     assert game_name(GAME_ARENA) == "Glyph Arena"
     assert game_name(GAME_MAGIC_BLOOD) == "Magic Blood"
     tap(mut a, center(button_rect(a, list_buttons_top(a), GAME_COUNT)))
@@ -152,7 +152,7 @@ test "the best score is kept, saved and shown" {
 
 test "saved values come back by key, and the debug key is the one used before" {
     assert MB_DEBUG_KEY == "magicblood.debug"
-    assert storage_keys() == "magicblood.debug\nmagicblood.best\nglypharena.debug\nglypharena.best\nglypharena.settings"
+    assert storage_keys() == "magicblood.debug\nmagicblood.best\nglypharena.debug\nglypharena.best\nglypharena.settings\nglyphmaker.debug"
     let a = App.new(390.0, 844.0, 7)
     load(mut a, MB_BEST_KEY, "42")
     load(mut a, MB_DEBUG_KEY, "Grey Fall Time: 6\nRamp Every: 12")

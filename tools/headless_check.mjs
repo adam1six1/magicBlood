@@ -35,7 +35,12 @@ globalThis.document = {
   addEventListener: on('document'),
   hidden: false,
   activeElement: null,
-  createElement() {
+  createElement(tag) {
+    if (tag === 'canvas') {
+      const drawn = [];
+      const pc = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...args) => drawn.push([k, ...args])), set: (t, k, v) => { t[k] = v; return true; } });
+      return { width: 0, height: 0, drawn, getContext: () => pc, toBlob(cb) { cb({ type: 'image/png', size: this.width * this.height }); } };
+    }
     const handlers = {};
     const el = {
       tagName: 'INPUT', style: {}, value: '',
@@ -78,7 +83,12 @@ storage.set('magicblood.debug', 'Ramp Every: 6\n');
 storage.set('magicblood.best', '2');
 globalThis.localStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) };
 let clipboardText = null;
-Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async (t) => { clipboardText = t; } } }, configurable: true });
+let clipboardImage = null;
+globalThis.ClipboardItem = class { constructor(items) { this.items = items; } };
+Object.defineProperty(globalThis, 'navigator', { value: { clipboard: {
+  writeText: async (t) => { clipboardText = t; },
+  write: async (list) => { clipboardImage = await list[0].items['image/png']; },
+} }, configurable: true });
 globalThis.window = { devicePixelRatio: 3, addEventListener: on('window'), AudioContext: FakeAudioContext };
 const loadedArt = [];
 globalThis.Image = class { set src(v) { this._src = v; loadedArt.push(v); this.complete = true; this.naturalWidth = 64; } get src() { return this._src; } };
@@ -311,4 +321,22 @@ runFrames(20);
 expectText('Glyph Arena ends when a circle reaches the player', 'Game over');
 if (!storage.get('glypharena.best')) throw new Error('Glyph Arena best score not saved');
 console.log(`ok  Glyph Arena best saved: ${storage.get('glypharena.best')}`);
+
+// Glyph Maker: draw a V on the pad, see it read, and copy its picture.
+await openPage('?game=glyph-maker');
+expectText('game link starts Glyph Maker', 'Draw a glyph');
+const padTop = 72 + 96, padSide = Math.min(W - 24, H - padTop - 100), padLeft = (W - padSide) / 2;
+const vStroke = [...lerp([padLeft + 60, padTop + 80], [padLeft + padSide / 2, padTop + 260], 12), ...lerp([padLeft + padSide / 2, padTop + 260], [padLeft + padSide - 60, padTop + 80], 12).slice(1)];
+draw(vStroke);
+expectText('Glyph Maker reads the stroke', 'Reads as V');
+expectText('Glyph Maker closest shape', 'Closest shape: V, 96%');
+const buttonsY = padTop + padSide + 16 + 26;
+const buttonW = (padSide - 20) / 3;
+tap(padLeft + 2 * (buttonW + 10) + buttonW / 2, buttonsY);
+await new Promise((r) => setTimeout(r, 10));
+if (!clipboardImage || clipboardImage.type !== 'image/png' || !(clipboardImage.size > 0)) throw new Error(`Copy image did not copy a PNG: ${JSON.stringify(clipboardImage)}`);
+console.log(`ok  Copy image put a PNG on the clipboard`);
+expectText('Copy image feedback', 'Copied');
+tap(padLeft + buttonW / 2, buttonsY); // Undo
+expectText('Undo empties the pad', 'Draw a glyph');
 console.log('all headless checks passed');

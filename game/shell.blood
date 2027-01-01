@@ -16,7 +16,8 @@ pub const SCREEN_SETTINGS: u64 = 6
 /// The games in the collection, in list order.
 pub const GAME_MAGIC_BLOOD: u64 = 0
 pub const GAME_ARENA: u64 = 1
-pub const GAME_COUNT: u64 = 2
+pub const GAME_MAKER: u64 = 2
+pub const GAME_COUNT: u64 = 3
 
 /// No finger: the value a pointer id field holds when nothing is pressing.
 pub const NO_POINTER: u64 = 0xffffffff_ffffffff
@@ -53,6 +54,10 @@ pub const BUTTON_HOME: u64 = 11
 pub const BUTTON_SETTINGS: u64 = 12
 /// Debug menu: put the current game's values back to their defaults.
 pub const BUTTON_RESET: u64 = 14
+/// Glyph Maker's buttons under the pad.
+pub const BUTTON_UNDO: u64 = 15
+pub const BUTTON_CLEAR: u64 = 16
+pub const BUTTON_COPY_IMAGE: u64 = 17
 /// Debug menu row `i` (an on/off button or an action): `BUTTON_ITEM + i`.
 pub const BUTTON_ITEM: u64 = 1000
 /// Back from Settings to the pause screen.
@@ -111,30 +116,38 @@ pub struct App {
     /// Each game's own state.
     magic_blood: MagicBlood
     arena: Arena
+    maker: Maker
+    /// The stroke being drawn started on Glyph Maker's pad.
+    on_pad: bool = false
 }
 
 pub fn App.new(w: f32, h: f32, seed: u64) -> App {
-    App { w: w, h: h, magic_blood: MagicBlood.new(w, h, seed), arena: Arena.new(seed ^ 0x5851f42d4c957f2d) }
+    App { w: w, h: h, magic_blood: MagicBlood.new(w, h, seed), arena: Arena.new(seed ^ 0x5851f42d4c957f2d), maker: Maker.new() }
 }
 
 // ── The games ─────────────────────────────────────────────────────────────────────────────────
 
 pub fn game_name(game: u64) -> str {
-    if game == GAME_MAGIC_BLOOD { "Magic Blood" } else if game == GAME_ARENA { "Glyph Arena" } else { "" }
+    if game == GAME_MAGIC_BLOOD { "Magic Blood" } else if game == GAME_ARENA { "Glyph Arena" } else if game == GAME_MAKER { "Glyph Maker" } else { "" }
 }
 
 /// The name a game's own link uses: `?game=<slug>`.
 pub fn game_slug(game: u64) -> str {
-    if game == GAME_MAGIC_BLOOD { "magic-blood" } else if game == GAME_ARENA { "glyph-arena" } else { "" }
+    if game == GAME_MAGIC_BLOOD { "magic-blood" } else if game == GAME_ARENA { "glyph-arena" } else if game == GAME_MAKER { "glyph-maker" } else { "" }
 }
 
 pub fn game_score(a: App) -> u64 {
+    if a.current == GAME_MAKER { return 0 }
     if a.current == GAME_ARENA { a.arena.score } else { a.magic_blood.score }
 }
 
 pub fn game_best(a: App) -> u64 {
+    if a.current == GAME_MAKER { return 0 }
     if a.current == GAME_ARENA { a.arena.best } else { a.magic_blood.best }
 }
+
+/// Whether the current entry keeps a score (Glyph Maker doesn't; it isn't a game).
+pub fn game_has_score(a: App) -> bool { a.current != GAME_MAKER }
 
 /// Whether the current game is steered with the on-screen joystick.
 pub fn game_has_stick(a: App) -> bool { a.current == GAME_ARENA }
@@ -180,11 +193,13 @@ pub fn game_glyph(mut a: App, glyph: u64) -> u64 {
 
 /// How the current game reads strokes (its Drawing debug values).
 pub fn game_recog(a: App) -> Recog {
+    if a.current == GAME_MAKER { return maker_recog(a.maker) }
     if a.current == GAME_ARENA { recog_from(a.arena.tune.view_of(), AROW_SHARED) } else { recog_from(a.magic_blood.tune.view_of(), ROW_SHARED) }
 }
 
 /// One of the current game's shared debug values (`SH_*`).
 pub fn game_shared(a: App, k: u64) -> f32 {
+    if a.current == GAME_MAKER { return if k < MAKER_ROWS { a.maker.tune[k] } else { shared_tune(k).def } }
     if a.current == GAME_ARENA { a.arena.tune[AROW_SHARED + k] } else { a.magic_blood.tune[ROW_SHARED + k] }
 }
 
@@ -193,6 +208,7 @@ pub fn game_shared_on(a: App, k: u64) -> bool { game_shared(a, k) > 0.5 }
 pub fn debug_type(mut a: App, row: u64, typed: str) {
     if a.current == GAME_MAGIC_BLOOD { type_row(mut a.magic_blood, row, typed) }
     if a.current == GAME_ARENA { arena_type_row(mut a.arena, row, typed) }
+    if a.current == GAME_MAKER { maker_type_row(mut a.maker, row, typed) }
 }
 
 priv fn debug_flip(mut a: App, row: u64) {
@@ -204,11 +220,13 @@ priv fn debug_flip(mut a: App, row: u64) {
 }
 
 pub fn debug_settings_text(a: App) -> str {
+    if a.current == GAME_MAKER { return maker_settings_text(a.maker) }
     if a.current == GAME_ARENA { arena_settings_text(a.arena) } else { settings_text(a.magic_blood) }
 }
 
 /// The current game's debug values back to their defaults (the menu's Reset).
 pub fn reset_game_settings(mut a: App) {
+    if a.current == GAME_MAKER { maker_reset_settings(mut a.maker); return }
     if a.current == GAME_ARENA { arena_reset_settings(mut a.arena) } else { reset_settings(mut a.magic_blood) }
 }
 
@@ -256,6 +274,8 @@ pub fn game_stats(a: App) -> Vec<(str, str)> {
 /// The debug menu's rows for the current game: Tools, the spawn and clear actions, its other
 /// values by section, then live stats.
 pub fn debug_items(a: App) -> Vec<DebugItem> {
+    // Glyph Maker's menu is just its Drawing values.
+    if a.current == GAME_MAKER { return tune_items(maker_tunes(), a.maker.tune.view_of(), maker_order().view_of()) }
     let items = if a.current == GAME_ARENA {
         tune_items(arena_tunes(), a.arena.tune.view_of(), arena_order().view_of())
     } else {
@@ -311,7 +331,7 @@ pub fn press_item(mut a: App, i: u64) {
 /// Every key a game saves on the device, one per line; the page hands each back with `load`.
 pub fn storage_keys() -> str {
     let s = MB_DEBUG_KEY.clone()
-    let rest: [str; 4] = [MB_BEST_KEY, ARENA_DEBUG_KEY, ARENA_BEST_KEY, ARENA_SETTINGS_KEY]
+    let rest: [str; 5] = [MB_BEST_KEY, ARENA_DEBUG_KEY, ARENA_BEST_KEY, ARENA_SETTINGS_KEY, MAKER_DEBUG_KEY]
     for k in rest {
         s.push("\n")
         s.push(k)
@@ -323,12 +343,14 @@ pub fn storage_keys() -> str {
 pub fn load(mut a: App, key: str, value: str) {
     load_saved(mut a.magic_blood, key, value)
     arena_load_saved(mut a.arena, key, value)
+    maker_load_saved(mut a.maker, key, value)
 }
 
 /// Refresh puts every game's debug values back to their defaults.
 pub fn reset_all_settings(mut a: App) {
     reset_settings(mut a.magic_blood)
     arena_reset_settings(mut a.arena)
+    maker_reset_settings(mut a.maker)
 }
 
 // ── Layout ────────────────────────────────────────────────────────────────────────────────────
@@ -351,7 +373,9 @@ pub fn settings_buttons_top(a: App) -> f32 { a.h * 0.3 }
 
 /// The pause screen's buttons, top to bottom.
 pub fn pause_buttons(a: App) -> Vec<u64> {
-    if game_has_settings(a) {
+    if a.current == GAME_MAKER {
+        [BUTTON_RESUME, BUTTON_QUIT]
+    } else if game_has_settings(a) {
         [BUTTON_RESUME, BUTTON_RETRY, BUTTON_SETTINGS, BUTTON_QUIT]
     } else {
         [BUTTON_RESUME, BUTTON_RETRY, BUTTON_QUIT]
@@ -372,6 +396,12 @@ pub fn button_at(a: App, p: Pt) -> u64 {
     } else if a.screen == SCREEN_PLAY {
         if pause_rect(a).contains(p) { return BUTTON_PAUSE }
         if debug_button_rect(a).contains(p) { return BUTTON_DEBUG }
+        if a.current == GAME_MAKER {
+            let buttons: [u64; 3] = [BUTTON_UNDO, BUTTON_CLEAR, BUTTON_COPY_IMAGE]
+            for i in 0..3 {
+                if maker_button_rect(a.w, a.h, i).contains(p) { return buttons[i] }
+            }
+        }
     } else if a.screen == SCREEN_PAUSED {
         let buttons = pause_buttons(a)
         for i in 0..buttons.len() {
@@ -457,6 +487,16 @@ pub fn press_button(mut a: App, b: u64) {
         a.reload_requested = true
     } else if b >= BUTTON_ITEM {
         press_item(mut a, b - BUTTON_ITEM)
+    } else if b == BUTTON_UNDO {
+        maker_undo(mut a.maker)
+    } else if b == BUTTON_CLEAR {
+        maker_clear(mut a.maker)
+    } else if b == BUTTON_COPY_IMAGE {
+        // The page takes the picture right after this tap (`mb_image`).
+        if !a.maker.strokes.is_empty() {
+            a.maker.image_requested = true
+            a.copied_timer = 1.5
+        }
     } else if b == BUTTON_RESET {
         reset_game_settings(mut a)
     } else if b == BUTTON_COPY {
@@ -546,6 +586,7 @@ pub fn pointer_down(mut a: App, id: u64, p: Pt) {
     }
     if a.draw_id != NO_POINTER { return }
     a.draw_id = id
+    a.on_pad = a.screen == SCREEN_PLAY && a.current == GAME_MAKER && pad_rect(a.w, a.h).contains(p)
     a.pressing = true
     a.press_start = p
     a.press_travel = 0.0
@@ -593,6 +634,12 @@ pub fn pointer_up(mut a: App, id: u64, p: Pt) {
         a.stroke.clear()
         let b = button_at(a, a.press_start)
         if b != BUTTON_NONE && button_at(a, p) == b { press_button(mut a, b) }
+        return
+    }
+    if a.screen == SCREEN_PLAY && a.current == GAME_MAKER {
+        // Glyph Maker keeps strokes that start on the pad; it never fades them.
+        if a.on_pad { maker_add_stroke(mut a.maker, pad_rect(a.w, a.h), a.stroke.view_of()) }
+        a.stroke.clear()
         return
     }
     if a.screen == SCREEN_PLAY {
