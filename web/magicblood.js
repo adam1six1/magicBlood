@@ -320,30 +320,36 @@ async function main() {
   window.addEventListener('resize', () => { fit(); e.mb_resize(game, width, height); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) e.mb_hidden(game); });
 
-  // One finger at a time draws; extra fingers are ignored.
-  let active = null;
+  // Every finger goes to Blood with its own id; Blood decides what each one does (draw, steer
+  // the joystick, or nothing).
+  const fingers = new Map(); // pointerId -> small id Blood sees
+  let nextFinger = 1;
   function at(ev) {
     const r = canvas.getBoundingClientRect();
     return [ev.clientX - r.left, ev.clientY - r.top];
   }
   canvas.addEventListener('pointerdown', (ev) => {
-    if (active !== null) return;
-    active = ev.pointerId;
-    canvas.setPointerCapture(ev.pointerId);
-    e.mb_pointer(game, 0, ...at(ev));
+    if (fingers.has(ev.pointerId)) return;
+    const id = nextFinger;
+    nextFinger = nextFinger % 1000000 + 1;
+    fingers.set(ev.pointerId, id);
+    try { canvas.setPointerCapture(ev.pointerId); } catch { /* not capturable: fine */ }
+    e.mb_pointer(game, id, 0, ...at(ev));
     ev.preventDefault();
   });
   canvas.addEventListener('pointermove', (ev) => {
-    if (ev.pointerId !== active) return;
+    const id = fingers.get(ev.pointerId);
+    if (id === undefined) return;
     const list = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
-    for (const p of (list.length ? list : [ev])) e.mb_pointer(game, 1, ...at(p));
+    for (const p of (list.length ? list : [ev])) e.mb_pointer(game, id, 1, ...at(p));
     ev.preventDefault();
   });
   const end = (kind) => (ev) => {
-    if (ev.pointerId !== active) return;
-    active = null;
+    const id = fingers.get(ev.pointerId);
+    if (id === undefined) return;
+    fingers.delete(ev.pointerId);
     if (kind === 2) unlockAudio();
-    e.mb_pointer(game, kind, ...at(ev));
+    e.mb_pointer(game, id, kind, ...at(ev));
     if (kind === 2) copyPending(e, game);
   };
   canvas.addEventListener('pointerup', end(2));

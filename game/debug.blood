@@ -146,8 +146,13 @@ pub fn fixed(x: f32, places: u64) -> str {
 
 /// A row's value as the field shows it: up to two decimals, no trailing zeros ("1.5", "10").
 pub fn row_text(g: MagicBlood, row: u64) -> str {
-    let s = fixed(row_value(g, row), 2)
-    loop (t: str = s) {
+    trim_number(fixed(row_value(g, row), 2))
+}
+
+/// Drops trailing zeros and a trailing dot from a number's text ("1.50" to "1.5", "10.00" to "10").
+pub fn trim_number(s: str) -> str {
+    let owned = s.clone()
+    loop (t: str = owned) {
         if t.ends_with("0") || t.ends_with(".") {
             let dot = t.ends_with(".")
             let cut = t[0..t.len() - 1].clone()

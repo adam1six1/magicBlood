@@ -99,9 +99,9 @@ function runFrames(seconds) {
     if (errorText) throw new Error(errorText);
   }
 }
-function fire(type, x, y) {
+function fire(type, x, y, pointerId = 1) {
   for (const fn of listeners[`canvas:${type}`] || []) {
-    fn({ pointerId: 1, clientX: x, clientY: y, preventDefault() {} });
+    fn({ pointerId, clientX: x, clientY: y, preventDefault() {} });
   }
 }
 function tap(x, y) { fire('pointerdown', x, y); fire('pointerup', x, y); runFrames(0.05); }
@@ -141,11 +141,13 @@ if (errorText) throw new Error(errorText);
 console.log(`ok  loaded in ${(performance.now() - t0).toFixed(1)} ms`);
 
 runFrames(0.1);
+expectText('home screen title', 'Mad Games');
 expectText('home screen', 'Play');
 expectText('home screen', 'Refresh');
 expectText('build label', 'Build dev');
 tap(W / 2, H * 0.45 + 29);
 expectText('game list', 'Magic Blood');
+expectText('game list', 'Glyph Arena');
 tap(W / 2, H * 0.3 + 29);
 runFrames(2);
 const discs = () => {
@@ -234,4 +236,50 @@ for (let waited = 0; frames.length === 0 && !errorText; waited += 10) {
 }
 runFrames(0.1);
 expectText('game link starts Magic Blood', 'Debug');
+
+// Glyph Arena, opened from its own link: one finger holds the joystick while another draws.
+async function openPage(search) {
+  frames = [];
+  location.search = search;
+  const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'magicblood-')), 'magicblood.js');
+  fs.copyFileSync(path.join(web, 'magicblood.js'), copy);
+  await import(pathToFileURL(copy).href);
+  for (let waited = 0; frames.length === 0 && !errorText; waited += 10) {
+    if (waited > 10000) throw new Error(`the page for ${search} never asked for a frame (${errorText})`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  runFrames(0.1);
+}
+await openPage('?game=glyph-arena');
+expectText('game link starts Glyph Arena', 'Debug');
+const popsBefore = soundsPlayed;
+// The joystick sits centered under the arena (see arena_circle and stick_center in arena.blood).
+const arenaR = Math.min((W - 24) / 2, (H - 72 - 210) / 2);
+const arenaBottom = 72 + Math.max(H - 72 - 210, 2 * arenaR) / 2 + arenaR;
+const stick = [W / 2, arenaBottom + Math.max(H - arenaBottom, 116) / 2];
+fire('pointerdown', stick[0], stick[1], 2);
+fire('pointermove', stick[0] + 40, stick[1], 2);
+runFrames(0.5);
+for (let round = 0; round < 6; round++) {
+  const strokes = [
+    lerp([40, 200], [350, 205], 20),
+    lerp([200, 120], [205, 480], 20),
+    [...lerp([60, 250], [195, 400], 10), ...lerp([195, 400], [330, 250], 10).slice(1)],
+    [...lerp([60, 400], [195, 250], 10), ...lerp([195, 250], [330, 400], 10).slice(1)],
+  ];
+  for (const s of strokes) {
+    fire('pointerdown', ...s[0], 3);
+    for (const p of s.slice(1)) fire('pointermove', ...p, 3);
+    fire('pointerup', ...s[s.length - 1], 3);
+    fire('pointermove', stick[0] + (round % 2 ? -40 : 40), stick[1] + 20, 2);
+    runFrames(0.3);
+  }
+}
+fire('pointerup', stick[0], stick[1], 2);
+if (soundsPlayed <= popsBefore) throw new Error('no circle popped in Glyph Arena');
+console.log(`ok  Glyph Arena: ${soundsPlayed - popsBefore} pops while steering, screen ${JSON.stringify(lastFrameTexts())}`);
+runFrames(20);
+expectText('Glyph Arena ends when a circle reaches the player', 'Game over');
+if (!storage.get('glypharena.best')) throw new Error('Glyph Arena best score not saved');
+console.log(`ok  Glyph Arena best saved: ${storage.get('glypharena.best')}`);
 console.log('all headless checks passed');

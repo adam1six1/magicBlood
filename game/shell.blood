@@ -13,7 +13,11 @@ pub const SCREEN_LIST: u64 = 5
 
 /// The games in the collection, in list order.
 pub const GAME_MAGIC_BLOOD: u64 = 0
-pub const GAME_COUNT: u64 = 1
+pub const GAME_ARENA: u64 = 1
+pub const GAME_COUNT: u64 = 2
+
+/// No finger: the value a pointer id field holds when nothing is pressing.
+pub const NO_POINTER: u64 = 0xffffffff_ffffffff
 
 /// Seconds a released stroke takes to fade out.
 pub const FADE_SECONDS: f32 = 0.33
@@ -61,6 +65,12 @@ pub struct App {
     current: u64 = GAME_MAGIC_BLOOD
     stroke: Vec<Pt> = []
     pressing: bool = false
+    /// Which finger is drawing the stroke, and which is holding the joystick (games with one).
+    /// Each finger does one job, so a player can steer and draw at the same time.
+    draw_id: u64 = NO_POINTER
+    stick_id: u64 = NO_POINTER
+    /// Where the joystick finger is.
+    stick_at: Pt = Pt { x: 0.0, y: 0.0 }
     press_start: Pt = Pt { x: 0.0, y: 0.0 }
     press_travel: f32 = 0.0
     /// The last released stroke, fading out in `fade_color` (its symbol's color, or the trail
@@ -82,32 +92,43 @@ pub struct App {
     copied_timer: f32 = 0.0
     /// Each game's own state.
     magic_blood: MagicBlood
+    arena: Arena
 }
 
 pub fn App.new(w: f32, h: f32, seed: u64) -> App {
-    App { w: w, h: h, magic_blood: MagicBlood.new(w, h, seed) }
+    App { w: w, h: h, magic_blood: MagicBlood.new(w, h, seed), arena: Arena.new(seed ^ 0x5851f42d4c957f2d) }
 }
 
 // ── The games ─────────────────────────────────────────────────────────────────────────────────
 
 pub fn game_name(game: u64) -> str {
-    if game == GAME_MAGIC_BLOOD { "Magic Blood" } else { "" }
+    if game == GAME_MAGIC_BLOOD { "Magic Blood" } else if game == GAME_ARENA { "Glyph Arena" } else { "" }
 }
 
 /// The name a game's own link uses: `?game=<slug>`.
 pub fn game_slug(game: u64) -> str {
-    if game == GAME_MAGIC_BLOOD { "magic-blood" } else { "" }
+    if game == GAME_MAGIC_BLOOD { "magic-blood" } else if game == GAME_ARENA { "glyph-arena" } else { "" }
 }
 
-pub fn game_score(a: App) -> u64 { a.magic_blood.score }
-pub fn game_best(a: App) -> u64 { a.magic_blood.best }
+pub fn game_score(a: App) -> u64 {
+    if a.current == GAME_ARENA { a.arena.score } else { a.magic_blood.score }
+}
+
+pub fn game_best(a: App) -> u64 {
+    if a.current == GAME_ARENA { a.arena.best } else { a.magic_blood.best }
+}
+
+/// Whether the current game is steered with the on-screen joystick.
+pub fn game_has_stick(a: App) -> bool { a.current == GAME_ARENA }
 
 pub fn game_start(mut a: App) {
     if a.current == GAME_MAGIC_BLOOD { start_run(mut a.magic_blood) }
+    if a.current == GAME_ARENA { arena_start(mut a.arena) }
 }
 
 pub fn game_clear(mut a: App) {
     if a.current == GAME_MAGIC_BLOOD { clear_run(mut a.magic_blood) }
+    if a.current == GAME_ARENA { arena_clear(mut a.arena) }
 }
 
 /// Moves the current game on; returns true when its run just ended.
@@ -115,6 +136,10 @@ pub fn game_step(mut a: App, dt: f32) -> bool {
     if a.current == GAME_MAGIC_BLOOD {
         step(mut a.magic_blood, dt)
         return a.magic_blood.over
+    }
+    if a.current == GAME_ARENA {
+        arena_step(mut a.arena, dt)
+        return a.arena.over
     }
     false
 }
@@ -125,39 +150,59 @@ pub fn game_glyph(mut a: App, glyph: u64) -> u64 {
         if glyph != GLYPH_NONE { pop_all(mut a.magic_blood, glyph) }
         return if glyph == GLYPH_NONE { COLOR_TRAIL } else { glyph_color(glyph) }
     }
+    if a.current == GAME_ARENA {
+        if glyph != GLYPH_NONE { arena_pop_all(mut a.arena, glyph) }
+        return if glyph == GLYPH_NONE { COLOR_TRAIL } else { glyph_color(glyph) }
+    }
     COLOR_TRAIL
 }
 
 pub fn debug_rows(a: App) -> u64 {
-    if a.current == GAME_MAGIC_BLOOD { DEBUG_ROWS } else { 0 }
+    if a.current == GAME_MAGIC_BLOOD { DEBUG_ROWS } else if a.current == GAME_ARENA { ARENA_ROWS } else { 0 }
 }
 
-pub fn debug_row_name(a: App, row: u64) -> str { row_name(row) }
-pub fn debug_row_unit(a: App, row: u64) -> str { row_spec(row).unit }
-pub fn debug_row_text(a: App, row: u64) -> str { row_text(a.magic_blood, row) }
+pub fn debug_row_name(a: App, row: u64) -> str {
+    if a.current == GAME_ARENA { arena_row_name(row) } else { row_name(row) }
+}
+
+pub fn debug_row_unit(a: App, row: u64) -> str {
+    if a.current == GAME_ARENA { arena_row_spec(row).unit } else { row_spec(row).unit }
+}
+
+pub fn debug_row_text(a: App, row: u64) -> str {
+    if a.current == GAME_ARENA { arena_row_text(a.arena, row) } else { row_text(a.magic_blood, row) }
+}
 
 pub fn debug_type(mut a: App, row: u64, typed: str) {
     if a.current == GAME_MAGIC_BLOOD { type_row(mut a.magic_blood, row, typed) }
+    if a.current == GAME_ARENA { arena_type_row(mut a.arena, row, typed) }
 }
 
-pub fn debug_settings_text(a: App) -> str { settings_text(a.magic_blood) }
+pub fn debug_settings_text(a: App) -> str {
+    if a.current == GAME_ARENA { arena_settings_text(a.arena) } else { settings_text(a.magic_blood) }
+}
 
 /// Every key a game saves on the device, one per line; the page hands each back with `load`.
 pub fn storage_keys() -> str {
     let s = MB_DEBUG_KEY.clone()
-    s.push("\n")
-    s.push(MB_BEST_KEY)
+    let rest: [str; 3] = [MB_BEST_KEY, ARENA_DEBUG_KEY, ARENA_BEST_KEY]
+    for k in rest {
+        s.push("\n")
+        s.push(k)
+    }
     s
 }
 
 /// A saved value came back from the device.
 pub fn load(mut a: App, key: str, value: str) {
     load_saved(mut a.magic_blood, key, value)
+    arena_load_saved(mut a.arena, key, value)
 }
 
 /// Refresh puts every game's debug values back to their defaults.
 pub fn reset_all_settings(mut a: App) {
     reset_settings(mut a.magic_blood)
+    arena_reset_settings(mut a.arena)
 }
 
 // ── Layout ────────────────────────────────────────────────────────────────────────────────────
@@ -208,10 +253,19 @@ pub fn button_at(a: App, p: Pt) -> u64 {
 
 // ── Flow ──────────────────────────────────────────────────────────────────────────────────────
 
-pub fn start_game(mut a: App) {
-    a.fading.clear()
+/// Lets go of the stroke and the joystick, as when a screen changes under the fingers.
+pub fn release_fingers(mut a: App) {
     a.stroke.clear()
     a.pressing = false
+    a.draw_id = NO_POINTER
+    a.stick_id = NO_POINTER
+    a.arena.move_x = 0.0
+    a.arena.move_y = 0.0
+}
+
+pub fn start_game(mut a: App) {
+    a.fading.clear()
+    release_fingers(mut a)
     game_start(mut a)
     a.screen = SCREEN_PLAY
 }
@@ -219,8 +273,7 @@ pub fn start_game(mut a: App) {
 /// Leaves the game for the home screen (Quit on the pause and game over screens).
 pub fn quit_to_home(mut a: App) {
     a.fading.clear()
-    a.stroke.clear()
-    a.pressing = false
+    release_fingers(mut a)
     game_clear(mut a)
     a.screen = SCREEN_HOME
 }
@@ -260,15 +313,13 @@ pub fn press_button(mut a: App, b: u64) {
         a.copied_timer = 1.5
     } else if b == BUTTON_DEBUG {
         // The run waits while the debug menu is open and carries on when it closes.
-        a.stroke.clear()
-        a.pressing = false
+        release_fingers(mut a)
         a.debug_return = a.screen
         a.screen = SCREEN_DEBUG
     } else if b == BUTTON_BACK {
         a.screen = a.debug_return
     } else if b == BUTTON_PAUSE {
-        a.stroke.clear()
-        a.pressing = false
+        release_fingers(mut a)
         a.screen = SCREEN_PAUSED
     }
 }
@@ -283,8 +334,7 @@ pub fn resize(mut a: App, w: f32, h: f32) {
 /// Pauses a run in progress, for when the page is hidden.
 pub fn auto_pause(mut a: App) {
     if a.screen == SCREEN_PLAY {
-        a.stroke.clear()
-        a.pressing = false
+        release_fingers(mut a)
         a.screen = SCREEN_PAUSED
     }
 }
@@ -300,17 +350,26 @@ pub fn tick(mut a: App, dt_in: f32) {
     a.magic_blood.pops_this_step = 0
     a.magic_blood.thuds_this_step = 0
     a.magic_blood.pop_pitches.clear()
+    a.arena.pop_pitches.clear()
     if a.screen != SCREEN_PLAY { return }
     if game_step(mut a, dt) {
-        a.stroke.clear()
-        a.pressing = false
+        release_fingers(mut a)
         a.screen = SCREEN_OVER
     }
 }
 
 // ── Input ─────────────────────────────────────────────────────────────────────────────────────
 
-pub fn pointer_down(mut a: App, p: Pt) {
+/// A finger touched down. On a game with a joystick, a finger that lands on the joystick steers;
+/// any other finger draws. A finger beyond those two is ignored.
+pub fn pointer_down(mut a: App, id: u64, p: Pt) {
+    if a.screen == SCREEN_PLAY && game_has_stick(a) && a.stick_id == NO_POINTER && in_stick_zone(a.w, a.h, p) {
+        a.stick_id = id
+        steer(mut a, p)
+        return
+    }
+    if a.draw_id != NO_POINTER { return }
+    a.draw_id = id
     a.pressing = true
     a.press_start = p
     a.press_travel = 0.0
@@ -318,8 +377,22 @@ pub fn pointer_down(mut a: App, p: Pt) {
     a.stroke.push(p)
 }
 
-pub fn pointer_move(mut a: App, p: Pt) {
-    if !a.pressing { return }
+priv fn steer(mut a: App, p: Pt) {
+    a.stick_at = p
+    let push = stick_push(a.w, a.h, p)
+    a.arena.move_x = push.x
+    a.arena.move_y = push.y
+}
+
+priv fn stop_steering(mut a: App) {
+    a.stick_id = NO_POINTER
+    a.arena.move_x = 0.0
+    a.arena.move_y = 0.0
+}
+
+pub fn pointer_move(mut a: App, id: u64, p: Pt) {
+    if id == a.stick_id { steer(mut a, p); return }
+    if id != a.draw_id || !a.pressing { return }
     let n = a.stroke.len()
     if n == 0 { a.stroke.push(p); return }
     let last = a.stroke[n - 1]
@@ -329,9 +402,12 @@ pub fn pointer_move(mut a: App, p: Pt) {
     if n < MAX_STROKE_POINTS { a.stroke.push(p) }
 }
 
-pub fn pointer_up(mut a: App, p: Pt) {
+pub fn pointer_up(mut a: App, id: u64, p: Pt) {
+    if id == a.stick_id { stop_steering(mut a); return }
+    if id != a.draw_id { return }
+    a.draw_id = NO_POINTER
     if !a.pressing { return }
-    pointer_move(mut a, p)
+    pointer_move(mut a, id, p)
     a.pressing = false
     if a.press_travel < TAP_SLOP {
         a.stroke.clear()
@@ -348,7 +424,10 @@ pub fn pointer_up(mut a: App, p: Pt) {
     a.stroke.clear()
 }
 
-pub fn pointer_cancel(mut a: App) {
+pub fn pointer_cancel(mut a: App, id: u64) {
+    if id == a.stick_id { stop_steering(mut a); return }
+    if id != a.draw_id { return }
+    a.draw_id = NO_POINTER
     a.pressing = false
     a.stroke.clear()
 }

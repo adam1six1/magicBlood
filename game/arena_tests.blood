@@ -1,0 +1,162 @@
+namespace magicblood
+
+/// A Glyph Arena run with no spawning, so tests place their own circles.
+priv fn quiet_arena() -> App {
+    let a = App.new(390.0, 844.0, 7)
+    tap_at(mut a, Pt { x: 195.0, y: home_buttons_top(a) + 29.0 })
+    tap_at(mut a, Pt { x: 195.0, y: list_buttons_top(a) + 74.0 + 29.0 })
+    a.arena.spawn_timer = 100000.0
+    a.clicks_pending = 0
+    a
+}
+
+priv fn tap_at(mut a: App, p: Pt) {
+    pointer_down(mut a, 1, p)
+    pointer_up(mut a, 1, p)
+}
+
+priv fn arena_ticks(mut a: App, seconds: f32) {
+    let steps = (seconds / 0.05).to_u64()
+    for _ in 0..steps { tick(mut a, 0.05) }
+}
+
+test "Glyph Arena is second in the list and starts straight away" {
+    let a = quiet_arena()
+    assert a.screen == SCREEN_PLAY
+    assert a.current == GAME_ARENA
+    assert game_slug(GAME_ARENA) == "glyph-arena"
+    let b = App.new(390.0, 844.0, 7)
+    open_link(mut b, "glyph-arena")
+    assert b.screen == SCREEN_PLAY
+    assert b.current == GAME_ARENA
+}
+
+test "the arena and joystick fit on the screen, joystick under the arena" {
+    let sizes: Vec<(f32, f32)> = [(375.0, 667.0), (390.0, 844.0), (430.0, 932.0)]
+    for size in sizes {
+        let c = arena_circle(size.0, size.1)
+        let s = stick_center(size.0, size.1)
+        assert c.x - c.r >= 0.0 && c.x + c.r <= size.0
+        assert c.y - c.r >= HUD_TOP - 0.01
+        assert s.y - STICK_RADIUS > c.y + c.r
+        assert s.y + STICK_RADIUS <= size.1
+    }
+}
+
+test "the joystick moves the player, who stays inside the arena" {
+    let a = quiet_arena()
+    let s = stick_center(a.w, a.h)
+    pointer_down(mut a, 5, Pt { x: s.x + STICK_RADIUS, y: s.y })
+    arena_ticks(mut a, 0.5)
+    assert a.arena.px > 0.45 && a.arena.px < 0.55
+    assert std.f32.abs(a.arena.py) < 0.0001
+    arena_ticks(mut a, 3.0)
+    assert a.arena.px <= 1.0 - ARENA_PLAYER_RADIUS + 0.0001
+    pointer_up(mut a, 5, Pt { x: s.x + STICK_RADIUS, y: s.y })
+    let x = a.arena.px
+    arena_ticks(mut a, 0.5)
+    assert a.arena.px == x
+}
+
+test "a finger steers while another draws" {
+    let a = quiet_arena()
+    let glyphs = all_glyphs()
+    a.arena.foes.push(Foe { x: 0.0, y: -0.6, vx: 0.0, vy: 0.0, glyph: GLYPH_HLINE })
+    let s = stick_center(a.w, a.h)
+    pointer_down(mut a, 5, Pt { x: s.x, y: s.y + STICK_RADIUS })
+    pointer_down(mut a, 6, Pt { x: 60.0, y: 300.0 })
+    for i in 1..21 {
+        pointer_move(mut a, 6, Pt { x: 60.0 + i.to_f32() * 12.0, y: 302.0 })
+    }
+    pointer_up(mut a, 6, Pt { x: 300.0, y: 302.0 })
+    assert a.fade_color == COLOR_HLINE_CIRCLE
+    arena_ticks(mut a, 0.2)
+    assert a.arena.foes.is_empty()
+    assert a.arena.score == 1
+    assert a.arena.py > 0.0
+    assert a.stick_id == 5
+    assert glyphs.len() == 4
+}
+
+test "a stroke pops every circle showing its symbol, nearest first, rising in pitch" {
+    let a = quiet_arena()
+    a.arena.foes.push(Foe { x: 0.8, y: 0.0, vx: 0.0, vy: 0.0, glyph: GLYPH_V })
+    a.arena.foes.push(Foe { x: 0.0, y: 0.4, vx: 0.0, vy: 0.0, glyph: GLYPH_V })
+    a.arena.foes.push(Foe { x: -0.5, y: 0.0, vx: 0.0, vy: 0.0, glyph: GLYPH_CARET })
+    arena_pop_all(mut a.arena, GLYPH_V)
+    tick(mut a, 0.01)
+    assert a.arena.pop_pitches.len() == 1
+    assert a.arena.pops[0].y == 0.4
+    arena_ticks(mut a, 0.3)
+    assert a.arena.foes.len() == 1
+    assert a.arena.score == 2
+}
+
+test "touching a circle ends the run; a popping circle is harmless" {
+    let a = quiet_arena()
+    a.arena.foes.push(Foe { x: 0.1, y: 0.0, vx: 0.0, vy: 0.0, glyph: GLYPH_V, dying: true, timer: 10.0 })
+    arena_ticks(mut a, 0.2)
+    assert a.screen == SCREEN_PLAY
+    a.arena.foes.push(Foe { x: 0.5, y: 0.0, vx: -1.0, vy: 0.0, glyph: GLYPH_CARET })
+    arena_ticks(mut a, 0.5)
+    assert a.screen == SCREEN_OVER
+}
+
+test "circles come in from the edge aimed at the player and leave past the far side" {
+    let a = quiet_arena()
+    a.arena.px = 0.3
+    a.arena.py = -0.2
+    arena_spawn(mut a.arena)
+    let f = a.arena.foes[0]
+    assert std.f32.abs(std.f32.hypot(f.x, f.y) - 1.0) < 0.001
+    let aim = (0.3 - f.x) * f.vx + (-0.2 - f.y) * f.vy
+    assert aim > 0.0
+    assert std.f32.abs(std.f32.hypot(f.vx, f.vy) - 2.0 / ARENA_CROSS_SECONDS) < 0.001
+    a.arena.foes.clear()
+    a.arena.px = 0.0
+    a.arena.py = 0.9
+    a.arena.foes.push(Foe { x: 1.24, y: 0.0, vx: 1.0, vy: 0.0, glyph: GLYPH_V })
+    tick(mut a, 0.1)
+    assert a.arena.foes.is_empty()
+}
+
+test "Glyph Arena keeps its own debug values and best score" {
+    let a = quiet_arena()
+    press_button(mut a, BUTTON_DEBUG)
+    assert debug_rows(a) == 3
+    debug_type(mut a, AROW_CROSS_TIME, "6")
+    assert a.arena.cross_time == 6.0
+    assert a.arena.settings_dirty
+    assert !a.magic_blood.settings_dirty
+    assert debug_settings_text(a) == "Spawn Interval: 1.2\nCross Time: 6\nPlayer Speed: 1\n"
+    let b = App.new(390.0, 844.0, 1)
+    load(mut b, ARENA_DEBUG_KEY, "Cross Time: 3\nSpawn Interval: 2")
+    load(mut b, ARENA_BEST_KEY, "9")
+    assert b.arena.cross_time == 3.0
+    assert b.arena.spawn_interval == 2.0
+    assert b.arena.best == 9
+    assert b.magic_blood.spawn_interval == SPAWN_SECONDS
+    reset_all_settings(mut b)
+    assert b.arena.cross_time == ARENA_CROSS_SECONDS
+}
+
+test "a lost run keeps the best score and the frame asks to save it" {
+    let a = quiet_arena()
+    a.arena.score = 4
+    a.arena.foes.push(Foe { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, glyph: GLYPH_V })
+    tick(mut a, 0.05)
+    assert a.screen == SCREEN_OVER
+    assert game_best(a) == 4
+    assert a.arena.best_dirty
+    let buf: [u8; 32768] = [0u8; 32768]
+    assert render(mut buf, a) > 0
+}
+
+test "the arena draws while playing and paused" {
+    let a = quiet_arena()
+    a.arena.foes.push(Foe { x: 0.5, y: 0.5, vx: 0.0, vy: 0.0, glyph: GLYPH_V })
+    let buf: [u8; 32768] = [0u8; 32768]
+    assert render(mut buf, a) > 200
+    press_button(mut a, BUTTON_PAUSE)
+    assert render(mut buf, a) > 200
+}

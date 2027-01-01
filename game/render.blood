@@ -120,6 +120,16 @@ pub fn shade(mut out: [u8], mut pen: Pen, a: App) {
 /// The current game's play area.
 pub fn draw_game(mut out: [u8], mut pen: Pen, a: App) {
     if a.current == GAME_MAGIC_BLOOD { draw_field(mut out, mut pen, a.magic_blood) }
+    if a.current == GAME_ARENA {
+        let knob = if a.stick_id != NO_POINTER {
+            let push = stick_push(a.w, a.h, a.stick_at)
+            let c = stick_center(a.w, a.h)
+            Pt { x: c.x + push.x * STICK_RADIUS, y: c.y + push.y * STICK_RADIUS }
+        } else {
+            stick_center(a.w, a.h)
+        }
+        draw_arena(mut out, mut pen, a.arena, a.w, a.h, knob)
+    }
 }
 
 /// Sounds and saves the current game asked for this frame.
@@ -133,6 +143,12 @@ pub fn game_requests(mut out: [u8], mut pen: Pen, a: App) {
     }
     if m.settings_dirty { save(mut out, mut pen, MB_DEBUG_KEY, settings_text(m)) }
     if m.best_dirty { save(mut out, mut pen, MB_BEST_KEY, "${m.best}") }
+    let g = a.arena
+    for pitch in g.pop_pitches {
+        sound(mut out, mut pen, SOUND_POP, pitch)
+    }
+    if g.settings_dirty { save(mut out, mut pen, ARENA_DEBUG_KEY, arena_settings_text(g)) }
+    if g.best_dirty { save(mut out, mut pen, ARENA_BEST_KEY, "${g.best}") }
 }
 
 /// Writes the whole frame into `out` and returns how many bytes it used.
@@ -145,6 +161,7 @@ pub fn render(mut out: [u8], a: App) -> u64 {
     game_requests(mut out, mut pen, a)
     let mid = a.w * 0.5
     if a.screen == SCREEN_HOME {
+        text(mut out, mut pen, mid, a.h * 0.3, std.f32.min(a.w * 0.12, 56.0), COLOR_TEXT, ALIGN_CENTER, "Mad Games")
         draw_button(mut out, mut pen, button_rect(a, home_buttons_top(a), 0), "Play")
         draw_button(mut out, mut pen, button_rect(a, home_buttons_top(a), 1), "Refresh")
         if !a.build.is_empty() {

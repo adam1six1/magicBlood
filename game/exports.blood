@@ -1,7 +1,7 @@
 /// The page-facing entry points. The page holds one app handle and calls these; there are no
 /// imports, so the module runs with an empty import object.
 ///
-/// Pointer kinds for `mb_pointer`: 0 down, 1 move, 2 up, 3 cancel.
+/// Pointer kinds for `mb_pointer`: 0 down, 1 move, 2 up, 3 cancel. `id` tells fingers apart.
 namespace magicblood
 
 @overflow(wrap)
@@ -24,17 +24,18 @@ pub fn mb_resize(handle: u64, w: f32, h: f32) {
 }
 
 @export("mb_pointer")
-pub fn mb_pointer(handle: u64, kind: u32, x: f32, y: f32) {
+pub fn mb_pointer(handle: u64, id: u32, kind: u32, x: f32, y: f32) {
     let p = Pt { x: x, y: y }
+    let finger = id.to_u64()
     let _ = std.hot.try_with_box_mut(handle) { mut a: App =>
         if kind == 0 {
-            pointer_down(mut a, p)
+            pointer_down(mut a, finger, p)
         } else if kind == 1 {
-            pointer_move(mut a, p)
+            pointer_move(mut a, finger, p)
         } else if kind == 2 {
-            pointer_up(mut a, p)
+            pointer_up(mut a, finger, p)
         } else {
-            pointer_cancel(mut a)
+            pointer_cancel(mut a, finger)
         }
     }
 }
@@ -107,6 +108,8 @@ pub fn mb_frame(handle: u64, dt: f32, mut out: [u8]) -> u32 {
     a.clicks_pending = 0
     a.magic_blood.settings_dirty = false
     a.magic_blood.best_dirty = false
+    a.arena.settings_dirty = false
+    a.arena.best_dirty = false
     let _ = std.hot.try_box_put(handle, move a)
     used.to_u32()
 }
@@ -129,7 +132,7 @@ pub fn root(flag: u32) -> u32 {
     if flag == 0x474c5946 {
         let h = mb_new(390.0, 844.0, 1)
         mb_resize(h, 390.0, 844.0)
-        mb_pointer(h, 0, 1.0, 1.0)
+        mb_pointer(h, 1, 0, 1.0, 1.0)
         mb_hidden(h)
         let label: [u8; 1] = [0x61u8]
         mb_set_build(h, label)

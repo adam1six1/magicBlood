@@ -1,8 +1,8 @@
 namespace magicblood
 
 priv fn tap(mut a: App, p: Pt) {
-    pointer_down(mut a, p)
-    pointer_up(mut a, p)
+    pointer_down(mut a, 1, p)
+    pointer_up(mut a, 1, p)
 }
 
 priv fn center(r: Rect) -> Pt {
@@ -10,12 +10,12 @@ priv fn center(r: Rect) -> Pt {
 }
 
 priv fn swipe(mut a: App, p: Pt, q: Pt) {
-    pointer_down(mut a, p)
+    pointer_down(mut a, 1, p)
     for i in 1..21 {
         let t = i.to_f32() / 20.0
-        pointer_move(mut a, Pt { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t })
+        pointer_move(mut a, 1, Pt { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t })
     }
-    pointer_up(mut a, q)
+    pointer_up(mut a, 1, q)
 }
 
 /// A Magic Blood run with no spawning, so tests place their own enemies.
@@ -67,7 +67,8 @@ test "the app opens on the home screen; Play lists the games" {
     assert a.screen == SCREEN_HOME
     tap(mut a, center(button_rect(a, home_buttons_top(a), 0)))
     assert a.screen == SCREEN_LIST
-    assert GAME_COUNT == 1
+    assert GAME_COUNT == 2
+    assert game_name(GAME_ARENA) == "Glyph Arena"
     assert game_name(GAME_MAGIC_BLOOD) == "Magic Blood"
     tap(mut a, center(button_rect(a, list_buttons_top(a), GAME_COUNT)))
     assert a.screen == SCREEN_HOME
@@ -151,7 +152,7 @@ test "the best score is kept, saved and shown" {
 
 test "saved values come back by key, and the debug key is the one used before" {
     assert MB_DEBUG_KEY == "magicblood.debug"
-    assert storage_keys() == "magicblood.debug\nmagicblood.best"
+    assert storage_keys() == "magicblood.debug\nmagicblood.best\nglypharena.debug\nglypharena.best"
     let a = App.new(390.0, 844.0, 7)
     load(mut a, MB_BEST_KEY, "42")
     load(mut a, MB_DEBUG_KEY, "Grey Fall Time: 6\nRamp Every: 12")
@@ -215,12 +216,12 @@ test "a released stroke takes its symbol's color and fades out" {
 
 test "a stroke that is no symbol fades in the normal color" {
     let a = quiet_app()
-    pointer_down(mut a, Pt { x: 100.0, y: 300.0 })
+    pointer_down(mut a, 1, Pt { x: 100.0, y: 300.0 })
     for i in 0..41 {
         let t = i.to_f32() / 40.0 * std.f32.TAU
-        pointer_move(mut a, Pt { x: 150.0 + 60.0 * std.f32.cos(t), y: 300.0 + 60.0 * std.f32.sin(t) })
+        pointer_move(mut a, 1, Pt { x: 150.0 + 60.0 * std.f32.cos(t), y: 300.0 + 60.0 * std.f32.sin(t) })
     }
-    pointer_up(mut a, Pt { x: 210.0, y: 300.0 })
+    pointer_up(mut a, 1, Pt { x: 210.0, y: 300.0 })
     assert a.fade_color == COLOR_TRAIL
 }
 

@@ -1,10 +1,10 @@
 # Magic Blood
 
-A small collection of games for phone browsers, written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. Magic Blood, a small endless game, is the only one so far.
+Mad Games: a small collection of games for phone browsers, written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. So far: Magic Blood and Glyph Arena.
 
 - **Home screen:** Play (opens the list of games) and Refresh.
 - **Game list:** tapping a game starts it straight away.
-- **Game link:** `?game=magic-blood` starts Magic Blood directly.
+- **Game links:** `?game=magic-blood` and `?game=glyph-arena` start a game directly.
 
 ## Magic Blood
 
@@ -12,6 +12,10 @@ Enemies are squares hanging from balloons, sliding down from behind the ceiling.
 
 - **Pause** (top-right button): Resume, Retry, Quit to home.
 - **Game over:** your score and best, Retry, Quit to home.
+
+## Glyph Arena
+
+A top-down round arena. Steer your circle with the joystick under the arena. Circles with symbols come in from the edge, aimed at you. Draw a symbol with another finger to pop every circle showing it; if one touches you, the run is over.
 
 ## How it's built
 
