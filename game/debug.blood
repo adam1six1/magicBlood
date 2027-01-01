@@ -22,9 +22,12 @@ pub const ROW_PITCH_STEP: u64 = 13
 pub const ROW_SLIDE: u64 = 14
 pub const ROW_METER_MAX: u64 = 15
 pub const ROW_METER_POWER: u64 = 16
+/// The plain difficulty numbers, one per difficulty value (`ROW_PLAIN + d`), used while that
+/// value's block stack is empty.
+pub const ROW_PLAIN: u64 = 17
 /// The shared rows (`shared_tune`) start here.
-pub const ROW_SHARED: u64 = 17
-pub const DEBUG_ROWS: u64 = 28
+pub const ROW_SHARED: u64 = 20
+pub const DEBUG_ROWS: u64 = 31
 
 pub fn mb_tune(id: u64) -> Tune {
     if id == ROW_BASE_FALL {
@@ -61,6 +64,8 @@ pub fn mb_tune(id: u64) -> Tune {
         Tune { section: "Meter", name: "Meter Max", unit: "full value", lo: 1.0, hi: 1000.0, def: METER_MAX.to_f32(), whole: true }
     } else if id == ROW_METER_POWER {
         Tune { section: "Meter", name: "Meter Power", unit: "kills per stroke raised to this", lo: 0.0, hi: 4.0, def: 2.0 }
+    } else if id >= ROW_PLAIN && id < ROW_PLAIN + DIFF_COUNT {
+        plain_tune(id - ROW_PLAIN)
     } else {
         shared_tune(id - ROW_SHARED)
     }
@@ -77,6 +82,7 @@ pub fn mb_order() -> Vec<u64> {
     [
         ROW_SHARED + SH_TIME_SCALE, ROW_SHARED + SH_INVINCIBLE, ROW_SHARED + SH_PAUSE_SPAWN,
         ROW_SHARED + SH_HITBOXES, ROW_SHARED + SH_STATS,
+        ROW_PLAIN + DIFF_CAP, ROW_PLAIN + DIFF_SPEED, ROW_PLAIN + DIFF_GAP,
         ROW_LANES,
         ROW_BASE_FALL, ROW_GRAVITY,
         ROW_STAGGER, ROW_PITCH_STEP, ROW_SLIDE,
@@ -191,6 +197,19 @@ pub const ITEM_LINK: u64 = 5
 pub struct DebugItem { kind: u64, id: u64 = 0, label: str, detail: str = "", text: str = "", on: bool = false }
 
 /// The rows of a game's values in `order`, each section headed by its name.
+/// The plain number for difficulty value d, used while its block stack is empty.
+pub fn plain_tune(d: u64) -> Tune {
+    let (lo, hi) = diff_limits(d)
+    let unit = "used while its block stack is empty"
+    if d == DIFF_CAP {
+        Tune { section: "Difficulty", name: "Plain Spawn Cap", unit: unit, lo: lo, hi: hi, def: PLAIN_CAP, whole: true }
+    } else if d == DIFF_SPEED {
+        Tune { section: "Difficulty", name: "Plain Base Speed", unit: unit, lo: lo, hi: hi, def: 1.0 }
+    } else {
+        Tune { section: "Difficulty", name: "Plain Spawn Gap", unit: unit, lo: lo, hi: hi, def: PLAIN_GAP }
+    }
+}
+
 pub fn tune_items(specs: Vec<Tune>, values: [f32], order: [u64]) -> Vec<DebugItem> {
     let items: Vec<DebugItem> = []
     let last = ""

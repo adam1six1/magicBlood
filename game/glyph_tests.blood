@@ -141,3 +141,22 @@ test "the simple symbols and scribbles never read as the special glyph" {
     for k in 0..20 { line.push(Pt { x: k.to_f32() * 10.0, y: 100.0 }) }
     assert match_percent(line.view_of(), GLYPH_SPECIAL) < SPECIAL_MATCH_PERCENT
 }
+
+/// Adam's own drawing of the special glyph (26 points traced from his sketch, Jan 1), centered.
+priv fn adam_sketch() -> Vec<Pt> {
+    let raw: [(f32, f32); 26] = [(175.0, 388.0), (163.0, 374.0), (162.0, 300.0), (163.0, 200.0), (163.0, 135.0), (155.0, 104.0), (130.0, 96.0), (105.0, 101.0), (82.0, 128.0), (72.0, 160.0), (80.0, 196.0), (115.0, 209.0), (165.0, 214.0), (220.0, 219.0), (270.0, 222.0), (318.0, 220.0), (345.0, 193.0), (360.0, 150.0), (362.0, 105.0), (345.0, 76.0), (310.0, 68.0), (285.0, 78.0), (276.0, 110.0), (274.0, 200.0), (274.0, 300.0), (276.0, 440.0)]
+    let pts: Vec<Pt> = []
+    for (x, y) in raw { pts.push(Pt { x: x, y: y }) }
+    pts
+}
+
+test "Adam's own drawing of the special glyph reads as it against the clean shape" {
+    let sketch = adam_sketch()
+    assert read_stroke(sketch.view_of()) == GLYPH_SPECIAL
+    assert match_percent(sketch.view_of(), GLYPH_SPECIAL) > 65.0
+    // The clean shape is mirror-symmetric: flipped left to right it matches itself backwards.
+    let shape = special_shape()
+    let flipped: Vec<Pt> = []
+    for p in shape { flipped.push(Pt { x: -p.x * 300.0, y: p.y * 300.0 }) }
+    assert match_percent(flipped.view_of(), GLYPH_SPECIAL) > 97.0
+}

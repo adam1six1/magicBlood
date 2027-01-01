@@ -16,6 +16,15 @@ priv fn editor_app() -> App {
     a
 }
 
+/// The editor with the Spawn Cap stack set from text.
+priv fn editor_with(text: str) -> App {
+    let a = editor_app()
+    set_game_stack(mut a, DIFF_CAP, move (read_stack(text) ?? []))
+    a
+}
+
+priv fn cap_text(a: App) -> str { stack_text(game_stack(a, DIFF_CAP).view_of()) }
+
 priv fn drag(mut a: App, from: Pt, to: Pt) {
     pointer_down(mut a, 1, from)
     for k in 1..21 {
@@ -26,6 +35,15 @@ priv fn drag(mut a: App, from: Pt, to: Pt) {
 }
 
 priv fn mid(r: Rect) -> Pt { Pt { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 } }
+
+/// Palette index of a kind.
+priv fn pal(kind: u64) -> u64 {
+    let kinds = palette_kinds()
+    loop (k: u64 = 0) {
+        if k >= kinds.len() || kinds[k] == kind { break k }
+        continue(k + 1)
+    }
+}
 
 test "the debug menu links to the Enemies page and each difficulty editor" {
     let a = editor_app()
@@ -53,70 +71,136 @@ test "the debug menu links to the Enemies page and each difficulty editor" {
     assert a.screen == SCREEN_PLAY
 }
 
-test "tapping a palette block adds it at the end; dragging one drops it where it lands" {
+test "stacks start empty and use the plain number; Start begins one with it" {
     let a = editor_app()
-    tap_at(mut a, mid(palette_rect(a, 0)))
-    let s = game_stack(a, DIFF_CAP)
-    assert s.len() == 5 && s[4].kind == BK_ADD
+    assert game_stack(a, DIFF_CAP).is_empty()
+    tick(mut a, 0.016)
+    assert game_diff_now(a, DIFF_CAP) == PLAIN_CAP
+    // Steps can't go into an empty stack; Start can, once.
+    tap_at(mut a, mid(palette_rect(a, pal(BK_ADD))))
+    assert game_stack(a, DIFF_CAP).is_empty()
+    debug_type(mut a, ROW_PLAIN + DIFF_CAP, "7")
+    tap_at(mut a, mid(palette_rect(a, pal(BK_START))))
+    assert cap_text(a) == "7"
+    tap_at(mut a, mid(palette_rect(a, pal(BK_START))))
+    assert game_stack(a, DIFF_CAP).len() == 1
+    // Deleting the only block empties it again, and Reset does too.
+    tap_at(mut a, mid(delete_rect(a, 0)))
+    assert game_stack(a, DIFF_CAP).is_empty()
+    tap_at(mut a, mid(palette_rect(a, pal(BK_START))))
+    press_button(mut a, BUTTON_BLOCKS_RESET)
+    assert game_stack(a, DIFF_CAP).is_empty()
+}
+
+test "tapping a palette block adds it at the end; dragging one drops it where it lands" {
+    let a = editor_with("Time | × 0.08 | + 3 | Min 10")
+    a.magic_blood.settings_dirty = false
+    tap_at(mut a, mid(palette_rect(a, pal(BK_ADD))))
+    assert cap_text(a) == "Time | × 0.08 | + 3 | Min 10 | + 0"
     assert a.magic_blood.settings_dirty
-    // Drag Max (palette 5) to just under the start.
-    drag(mut a, mid(palette_rect(a, 5)), Pt { x: 200.0, y: row_rect(a, 1).y + 4.0 })
-    let t = game_stack(a, DIFF_CAP)
-    assert t.len() == 6 && t[1].kind == BK_MAX
+    // Drag Max to just under the start.
+    drag(mut a, mid(palette_rect(a, pal(BK_MAX))), Pt { x: 200.0, y: row_rect(a, 1).y + 2.0 })
+    assert cap_text(a) == "Time | Max 0 | × 0.08 | + 3 | Min 10 | + 0"
     // Dropped outside the column, nothing is added.
-    drag(mut a, mid(palette_rect(a, 2)), Pt { x: 200.0, y: palette_top(a) - 40.0 })
+    drag(mut a, mid(palette_rect(a, pal(BK_SUB))), Pt { x: 200.0, y: palette_top(a) - 40.0 })
     assert game_stack(a, DIFF_CAP).len() == 6
 }
 
-test "a step moves by its handle and is deleted by a swipe left" {
-    let a = editor_app()
-    // Time | × 0.08 | + 3 | Min 10: move Min to under the start.
+test "a block moves by its grip, and goes with its X or a swipe left" {
+    let a = editor_with("Time | × 0.08 | + 3 | Min 10")
     drag(mut a, mid(handle_rect(a, 3)), Pt { x: 40.0, y: row_rect(a, 1).y + 2.0 })
-    assert stack_text(game_stack(a, DIFF_CAP).view_of()) == "Time | Min 10 | × 0.08 | + 3"
-    // A short swipe snaps back; a long one deletes.
+    assert cap_text(a) == "Time | Min 10 | × 0.08 | + 3"
+    // The X deletes.
+    tap_at(mut a, mid(delete_rect(a, 1)))
+    assert cap_text(a) == "Time | × 0.08 | + 3"
+    // A short swipe snaps back; a long one deletes, starting anywhere on the row.
     let row = row_rect(a, 2)
-    drag(mut a, Pt { x: row.x + row.w - 20.0, y: row.y + 20.0 }, Pt { x: row.x + row.w - 80.0, y: row.y + 20.0 })
-    assert game_stack(a, DIFF_CAP).len() == 4
-    drag(mut a, Pt { x: row.x + row.w - 20.0, y: row.y + 20.0 }, Pt { x: row.x + 40.0, y: row.y + 22.0 })
-    assert stack_text(game_stack(a, DIFF_CAP).view_of()) == "Time | Min 10 | + 3"
-    // The start can't be moved or deleted.
-    let first = row_rect(a, 0)
-    drag(mut a, Pt { x: first.x + first.w - 20.0, y: first.y + 20.0 }, Pt { x: first.x + 20.0, y: first.y + 20.0 })
+    drag(mut a, Pt { x: row.x + row.w - 60.0, y: row.y + 20.0 }, Pt { x: row.x + row.w - 120.0, y: row.y + 20.0 })
     assert game_stack(a, DIFF_CAP).len() == 3
+    drag(mut a, Pt { x: row.x + 30.0, y: row.y + 20.0 }, Pt { x: row.x - 200.0, y: row.y + 22.0 })
+    assert cap_text(a) == "Time | × 0.08"
+    // The start can't go while other blocks follow it: no X, and a swipe does nothing.
+    assert block_button_at(a, mid(delete_rect(a, 0))) != BUTTON_BLOCK_DELETE
+    let first = row_rect(a, 0)
+    drag(mut a, Pt { x: first.x + first.w - 60.0, y: first.y + 20.0 }, Pt { x: first.x - 100.0, y: first.y + 20.0 })
+    assert game_stack(a, DIFF_CAP).len() == 2
+}
+
+test "a slot cycles to Group, which adds an indented mini stack worked out first" {
+    let a = editor_with("10 | − 2")
+    for _ in 0..4 { tap_at(mut a, mid(var_rect(a, 1))) }
+    let s = game_stack(a, DIFF_CAP)
+    assert s[1].var == VAR_GROUP && s.len() == 3 && s[2].depth == 1
+    assert cap_text(a) == "10 | − (2)"
+    assert row_rect(a, 2).x == row_rect(a, 1).x + INDENT
+    // Inside the group: Time × 0.5, by making its start Time and dropping × under it.
+    tap_at(mut a, mid(var_rect(a, 2)))
+    drag(mut a, mid(palette_rect(a, pal(BK_MUL))), Pt { x: 300.0, y: row_rect(a, 3).y + 2.0 })
+    debug_type(mut a, BLOCK_FIELD + 3 * 2, "0.5")
+    assert cap_text(a) == "10 | − (Time | × 0.5)"
+    tick(mut a, 0.016)
+    // Dragged to the far left under the group, a block goes back to the outer stack.
+    drag(mut a, mid(palette_rect(a, pal(BK_ADD))), Pt { x: 20.0, y: row_rect(a, 4).y + 2.0 })
+    assert cap_text(a) == "10 | − (Time | × 0.5) | + 0"
+    // Moving the − takes its group along.
+    drag(mut a, mid(handle_rect(a, 1)), Pt { x: 20.0, y: row_rect(a, 5).y + 30.0 })
+    assert cap_text(a) == "10 | + 0 | − (Time | × 0.5)"
+    // The group's first block can't move; its X removes the whole group.
+    assert !can_move(game_stack(a, DIFF_CAP).view_of(), 3)
+    tap_at(mut a, mid(delete_rect(a, 3)))
+    assert cap_text(a) == "10 | + 0 | − 2"
+}
+
+test "groups nest three deep at most, and a stack holds ten blocks" {
+    let a = editor_with("1 | + (2 | + (3 | + (4)))")
+    let s = game_stack(a, DIFF_CAP)
+    assert s.len() == 7 && s[6].depth == 3
+    // The deepest block's slot skips Group.
+    for _ in 0..4 { tap_at(mut a, mid(var_rect(a, 6))) }
+    assert game_stack(a, DIFF_CAP)[6].var == VAR_NUMBER
+    for _ in 0..10 { tap_at(mut a, mid(palette_rect(a, pal(BK_ADD)))) }
+    assert game_stack(a, DIFF_CAP).len() == MAX_BLOCKS
+    // A full stack skips Group too.
+    for _ in 0..4 { tap_at(mut a, mid(var_rect(a, 8))) }
+    assert game_stack(a, DIFF_CAP).len() == MAX_BLOCKS
+    assert game_stack(a, DIFF_CAP)[8].var == VAR_NUMBER
 }
 
 test "slots cycle through the variables and take typed numbers" {
-    let a = editor_app()
+    let a = editor_with("Time | × 0.08 | + 3 | Min 10")
     tap_at(mut a, mid(var_rect(a, 0)))
     assert game_stack(a, DIFF_CAP)[0].var == VAR_SCORE
     tap_at(mut a, mid(var_rect(a, 0)))
+    tap_at(mut a, mid(var_rect(a, 0)))
+    assert game_stack(a, DIFF_CAP)[0].var == VAR_GROUP
     tap_at(mut a, mid(var_rect(a, 0)))
     assert game_stack(a, DIFF_CAP)[0].var == VAR_NUMBER
     debug_type(mut a, BLOCK_FIELD + 0, "4,5")
     debug_type(mut a, BLOCK_FIELD + 2, "-2")
     debug_type(mut a, BLOCK_FIELD + 4, "nope")
-    assert stack_text(game_stack(a, DIFF_CAP).view_of()) == "4.5 | × -2 | + 3 | Min 10"
-    // Reset puts this stack back.
-    press_button(mut a, BUTTON_BLOCKS_RESET)
-    assert stack_text(game_stack(a, DIFF_CAP).view_of()) == "Time | × 0.08 | + 3 | Min 10"
+    assert cap_text(a) == "4.5 | × -2 | + 3 | Min 10"
 }
 
-test "a stack holds at most eight blocks" {
+test "the editor draws, empty, full and mid-drag, and its graph follows the stack" {
     let a = editor_app()
-    for _ in 0..10 { tap_at(mut a, mid(palette_rect(a, 7))) }
-    assert game_stack(a, DIFF_CAP).len() == MAX_BLOCKS
-}
-
-test "the editor draws, with a drag in progress too, and its graph follows the stack" {
-    let a = editor_app()
-    let buf: [u8; 65536] = [0u8; 65536]
+    let buf: [u8; 131072] = [0u8; 131072]
     assert render(mut buf, a) > 0
-    pointer_down(mut a, 1, mid(handle_rect(a, 2)))
-    for k in 1..10 { pointer_move(mut a, 1, Pt { x: 40.0, y: row_rect(a, 2).y + 20.0 - k.to_f32() * 6.0 }) }
-    assert a.drag == DRAG_MOVE
-    assert render(mut buf, a) > 0
-    pointer_cancel(mut a, 1)
-    let points = graph_points(game_stack(a, DIFF_CAP).view_of(), DIFF_CAP)
+    let b = editor_with("Time | × 0.08 | − (Time | × (2 | + 1)) | Clamp 0 10 | Round")
+    assert render(mut buf, b) > 0
+    pointer_down(mut b, 1, mid(handle_rect(b, 2)))
+    for k in 1..10 { pointer_move(mut b, 1, Pt { x: 40.0, y: row_rect(b, 2).y + 20.0 + k.to_f32() * 8.0 }) }
+    assert b.drag == DRAG_MOVE
+    assert render(mut buf, b) > 0
+    pointer_cancel(mut b, 1)
+    pointer_down(mut b, 1, mid(palette_rect(b, pal(BK_MIN))))
+    for k in 1..10 { pointer_move(mut b, 1, Pt { x: 200.0, y: palette_top(b) - k.to_f32() * 30.0 }) }
+    assert b.drag == DRAG_NEW
+    assert render(mut buf, b) > 0
+    pointer_cancel(mut b, 1)
+    let c = editor_with("Time | × 0.08 | + 3 | Min 10")
+    let points = graph_points(game_stack(c, DIFF_CAP).view_of(), DIFF_CAP, 5.0)
     assert points[0] == 3.0 && points[60] == 10.0
-    assert !uses_score(game_stack(a, DIFF_CAP).view_of())
+    assert !uses_score(game_stack(c, DIFF_CAP).view_of())
+    let flat = graph_points([], DIFF_CAP, 5.0)
+    assert flat[0] == 5.0 && flat[60] == 5.0
 }

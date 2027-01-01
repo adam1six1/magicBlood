@@ -251,9 +251,9 @@ pub fn mb_spawn_kind(mut g: MagicBlood, kind: u64) {
 /// The difficulty values for this moment of the run, from their stacks.
 pub fn work_out_difficulty(mut g: MagicBlood) {
     let v = Vars { time: g.alive_time, score: g.score.to_f32(), kills: g.score.to_f32() }
-    g.cap_now = diff_value(g.stacks.view_of(), DIFF_CAP, v)
-    g.speed_now = diff_value(g.stacks.view_of(), DIFF_SPEED, v)
-    g.gap_now = diff_value(g.stacks.view_of(), DIFF_GAP, v)
+    g.cap_now = diff_value(g.stacks.view_of(), DIFF_CAP, v, mbv(g, ROW_PLAIN + DIFF_CAP))
+    g.speed_now = diff_value(g.stacks.view_of(), DIFF_SPEED, v, mbv(g, ROW_PLAIN + DIFF_SPEED))
+    g.gap_now = diff_value(g.stacks.view_of(), DIFF_GAP, v, mbv(g, ROW_PLAIN + DIFF_GAP))
 }
 
 /// Enemies still hanging from balloons (the dead ones dropping don't count toward the cap).

@@ -225,13 +225,19 @@ fire('pointerup', 100, 520);
 runFrames(0.05);
 tap(195, 688);
 expectText('spawn cap editor', 'Spawn Cap');
-expectText('spawn cap editor text view', 'Time | × 0.08 | + 3 | Min 10');
-const mul = field(10002);
-if (!mul || mul.style.display !== 'block' || mul.value !== '0.08') throw new Error(`× block field missing: ${mul && mul.value}`);
-document.activeElement = mul; mul.value = '0.1'; mul.blur();
+expectText('spawn cap editor starts empty', 'No blocks yet');
+// Start sits last in the palette (second row, fifth place).
+const palW = (W - 32 - 32) / 5;
+tap(16 + 4 * (palW + 8) + palW / 2, H - 100 + 46 + 20);
+const startField = field(10000);
+if (!startField || startField.style.display !== 'block' || startField.value !== '5') throw new Error(`Start block field missing: ${startField && startField.value}`);
+document.activeElement = startField; startField.value = '4'; startField.blur();
 runFrames(0.05);
-if (!(storage.get('magicblood.debug') || '').includes('Spawn Cap: Time | × 0.1 | + 3 | Min 10')) throw new Error(`edited stack not saved: ${storage.get('magicblood.debug')}`);
-console.log('ok  typing in a block saves the stack');
+if (!(storage.get('magicblood.debug') || '').includes('Spawn Cap: 4\n')) throw new Error(`edited stack not saved: ${storage.get('magicblood.debug')}`);
+console.log('ok  Start adds a block, and typing in it saves the stack');
+// Its X (right end of the first row) empties the stack again.
+tap(W - 16 - 22, 64 + 104 + 20);
+expectText('X deletes the block', 'No blocks yet');
 tap(68, 36);
 expectText('editor Back returns to the debug menu', 'Spawn now');
 tap(68, 36);

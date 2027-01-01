@@ -14,36 +14,33 @@ pub const GLYPH_CARET: u64 = 4
 /// bar, around a loop to the right and down a right stem. Only the special enemy shows it.
 pub const GLYPH_SPECIAL: u64 = 5
 
-/// The special glyph's clean shape, traced from Adam's drawing, centered, longest side 1.
+/// The special glyph's clean shape (Adam, Jan 1: "Clean it up"), following his drawing's path:
+/// straight up the left stem, a round loop out to the left over the top that comes back in at bar
+/// height, a level bar across, the same loop mirrored on the right, then straight down the right
+/// stem. Centered, longest side 1. Used both to draw it and as the recognizer's template.
 pub fn special_shape() -> Vec<Pt> {
-    [
-        Pt { x: -0.113, y: 0.360 },
-        Pt { x: -0.145, y: 0.323 },
-        Pt { x: -0.148, y: 0.124 },
-        Pt { x: -0.145, y: -0.145 },
-        Pt { x: -0.145, y: -0.320 },
-        Pt { x: -0.167, y: -0.403 },
-        Pt { x: -0.234, y: -0.425 },
-        Pt { x: -0.301, y: -0.411 },
-        Pt { x: -0.363, y: -0.339 },
-        Pt { x: -0.390, y: -0.253 },
-        Pt { x: -0.368, y: -0.156 },
-        Pt { x: -0.274, y: -0.121 },
-        Pt { x: -0.140, y: -0.108 },
-        Pt { x: 0.008, y: -0.094 },
-        Pt { x: 0.142, y: -0.086 },
-        Pt { x: 0.272, y: -0.091 },
-        Pt { x: 0.344, y: -0.164 },
-        Pt { x: 0.384, y: -0.280 },
-        Pt { x: 0.390, y: -0.401 },
-        Pt { x: 0.344, y: -0.478 },
-        Pt { x: 0.250, y: -0.500 },
-        Pt { x: 0.183, y: -0.473 },
-        Pt { x: 0.159, y: -0.387 },
-        Pt { x: 0.153, y: -0.145 },
-        Pt { x: 0.153, y: 0.124 },
-        Pt { x: 0.159, y: 0.500 },
-    ]
+    let stem: f32 = 0.15   // stems at x = ±stem
+    let r: f32 = 0.14      // loop radius
+    let yc: f32 = -0.27    // loop centers' height; the bar runs along their bottoms
+    let bottom: f32 = 0.5  // where both stems end
+    let arc: u64 = 18      // points per loop
+    let pts: Vec<Pt> = []
+    for k in 0..9 { pts.push(Pt { x: -stem, y: bottom + (yc - bottom) * k.to_f32() / 8.0 }) }
+    // Left loop: from its rightmost point up, over the top, round the left and in at the bottom.
+    let left = -stem - r
+    for k in 1..(arc + 1) {
+        let t = -(k.to_f32() / arc.to_f32()) * 1.5 * std.f32.PI
+        pts.push(Pt { x: left + r * std.f32.cos(t), y: yc + r * std.f32.sin(t) })
+    }
+    for k in 1..9 { pts.push(Pt { x: left + 2.0 * (stem + r) * k.to_f32() / 8.0, y: yc + r }) }
+    // Right loop: from its bottom, up the right, over the top and down into the right stem.
+    let right = stem + r
+    for k in 1..(arc + 1) {
+        let t = 0.5 * std.f32.PI - (k.to_f32() / arc.to_f32()) * 1.5 * std.f32.PI
+        pts.push(Pt { x: right + r * std.f32.cos(t), y: yc + r * std.f32.sin(t) })
+    }
+    for k in 1..9 { pts.push(Pt { x: stem, y: yc + (bottom - yc) * k.to_f32() / 8.0 }) }
+    normalize(pts.view_of())
 }
 
 /// Every symbol a regular enemy can show (the special glyph is never among them).

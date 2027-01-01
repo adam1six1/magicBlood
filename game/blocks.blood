@@ -1,7 +1,11 @@
 /// Difficulty blocks (Adam, Jan 1): each difficulty value (spawn cap, base speed, spawn gap) is a
 /// vertical stack of blocks run top to bottom on a running value, like a calculator tape. The
 /// first block is the start (Time in seconds, Score, Kills or a number); each block after is one
-/// step with a slot for a number or a variable. This file holds the stacks, running them, and
+/// step with a slot for a number, a variable or a group. A group (Adam, Jan 1: "I like groups") is
+/// a mini stack of its own, worked out first and used as the slot's value: 10 − (Time × 0.5).
+/// Stacks are kept flat, in the order they're shown, with each block's `depth`: a group's blocks
+/// follow the block whose slot holds it, one deeper. An empty stack falls back to its game's plain
+/// number for that value (Adam: "have it start empty"). This file holds the stacks, running them, and
 /// writing and reading them as text; the editor screen is in `block_editor.blood`.
 namespace magicblood
 
@@ -24,15 +28,20 @@ pub const VAR_NUMBER: u64 = 0
 pub const VAR_TIME: u64 = 1
 pub const VAR_SCORE: u64 = 2
 pub const VAR_KILLS: u64 = 3
-pub const VAR_COUNT: u64 = 4
+/// The slot holds the group that follows the block, one level deeper.
+pub const VAR_GROUP: u64 = 4
+pub const VAR_COUNT: u64 = 5
 
-/// The most blocks in one stack, start included.
-pub const MAX_BLOCKS: u64 = 8
+/// The most blocks in one stack, start and groups included.
+pub const MAX_BLOCKS: u64 = 10
+/// How deep groups can go inside each other.
+pub const MAX_DEPTH: u64 = 3
 
-/// One block. `var` says what the first slot holds (a variable, or the number `a`); Clamp's
-/// second slot is always the number `b`.
+/// One block. `var` says what the first slot holds (a variable, the number `a`, or a group);
+/// Clamp's second slot is always the number `b`. `depth` is 0 in the stack itself, 1 inside a
+/// group, and so on.
 @derive(Copy, Eq)
-pub struct Block { kind: u64, var: u64 = VAR_NUMBER, a: f32 = 0.0, b: f32 = 0.0 }
+pub struct Block { kind: u64, var: u64 = VAR_NUMBER, a: f32 = 0.0, b: f32 = 0.0, depth: u64 = 0 }
 
 /// The values a stack can read.
 @derive(Copy)
@@ -43,6 +52,9 @@ pub const DIFF_CAP: u64 = 0
 pub const DIFF_SPEED: u64 = 1
 pub const DIFF_GAP: u64 = 2
 pub const DIFF_COUNT: u64 = 3
+/// The plain numbers each value uses while its stack is empty (debug rows in each game).
+pub const PLAIN_CAP: f32 = 5.0
+pub const PLAIN_GAP: f32 = 0.2
 
 pub fn diff_name(d: u64) -> str {
     if d == DIFF_CAP { "Spawn Cap" } else if d == DIFF_SPEED { "Base Speed" } else { "Spawn Gap" }
@@ -57,9 +69,13 @@ pub fn diff_limits(d: u64) -> (f32, f32) {
     if d == DIFF_CAP { (1.0, 50.0) } else if d == DIFF_SPEED { (0.1, 10.0) } else { (0.02, 10.0) }
 }
 
-/// The default stacks. Spawn cap climbs from 3 to 10 over about 90 seconds; base speed stays at
-/// 1 (today's fall speeds); spawns stream in 0.2 s apart.
-pub fn default_stack(d: u64) -> Vec<Block> {
+/// Every stack starts empty (Adam, Jan 1), so each value stays at its plain number until blocks
+/// are added.
+pub fn default_stack(d: u64) -> Vec<Block> { [] }
+
+/// The stacks the first block build started with. A saved copy of one of these was never edited,
+/// so it loads as empty.
+priv fn first_default(d: u64) -> Vec<Block> {
     if d == DIFF_CAP {
         [
             Block { kind: BK_START, var: VAR_TIME },
@@ -84,14 +100,49 @@ pub fn slot_value(b: Block, v: Vars) -> f32 {
     if b.var == VAR_TIME { v.time } else if b.var == VAR_SCORE { v.score } else if b.var == VAR_KILLS { v.kills } else { b.a }
 }
 
-/// Runs a stack top to bottom. A step that can't be worked out (dividing by 0, a power with no
-/// real answer) leaves the running value as it was.
-pub fn run_stack(stack: [Block], v: Vars) -> f32 {
-    if stack.len() == 0 { return 0.0 }
-    let x = slot_value(stack[0], v)
-    for i in 1..stack.len() {
-        let b = stack[i]
-        let s = slot_value(b, v)
+/// Where block i's subtree ends: the index after it and any group inside it.
+pub fn subtree_end(stack: [Block], i: u64) -> u64 {
+    let d = stack[i].depth
+    loop (j: u64 = i + 1) {
+        if j >= stack.len() || stack[j].depth <= d { break j }
+        continue(j + 1)
+    }
+}
+
+/// Whether block i starts a group (it follows the block whose slot holds the group).
+pub fn starts_group(stack: [Block], i: u64) -> bool {
+    i > 0 && i < stack.len() && stack[i - 1].var == VAR_GROUP && stack[i - 1].depth + 1 == stack[i].depth
+}
+
+/// The blocks of the group (or stack) that starts at i: i and its siblings after it.
+pub fn siblings(stack: [Block], i: u64) -> Vec<u64> {
+    let list: Vec<u64> = []
+    if i >= stack.len() { return list }
+    let d = stack[i].depth
+    let j = i
+    while j < stack.len() && stack[j].depth == d {
+        list.push(j)
+        j = subtree_end(stack, j)
+    }
+    list
+}
+
+/// What block i's first slot is worth: a variable, its number, or its group worked out.
+pub fn slot_at(stack: [Block], i: u64, v: Vars) -> f32 {
+    let b = stack[i]
+    if b.var != VAR_GROUP { return slot_value(b, v) }
+    if i + 1 < stack.len() && stack[i + 1].depth == b.depth + 1 { run_group(stack, i + 1, v) } else { 0.0 }
+}
+
+/// Runs the group (or stack) that starts at i, top to bottom. A step that can't be worked out
+/// (dividing by 0, a power with no real answer) leaves the running value as it was.
+pub fn run_group(stack: [Block], i: u64, v: Vars) -> f32 {
+    let order = siblings(stack, i)
+    let x = slot_at(stack, i, v)
+    for k in 1..order.len() {
+        let j = order[k]
+        let b = stack[j]
+        let s = slot_at(stack, j, v)
         let next = if b.kind == BK_ADD {
             x + s
         } else if b.kind == BK_SUB {
@@ -117,10 +168,17 @@ pub fn run_stack(stack: [Block], v: Vars) -> f32 {
     x
 }
 
-/// A difficulty value now: its stack's answer held inside the value's range.
-pub fn diff_value(stacks: [Vec<Block>], d: u64, v: Vars) -> f32 {
+pub fn run_stack(stack: [Block], v: Vars) -> f32 {
+    if stack.len() == 0 { return 0.0 }
+    run_group(stack, 0, v)
+}
+
+/// A difficulty value now: its stack's answer, or `plain` when the stack is empty, held inside
+/// the value's range.
+pub fn diff_value(stacks: [Vec<Block>], d: u64, v: Vars, plain: f32) -> f32 {
     let (lo, hi) = diff_limits(d)
-    std.f32.clamp(run_stack(stacks[d].view_of(), v), lo, hi)
+    let x = if stacks[d].is_empty() { plain } else { run_stack(stacks[d].view_of(), v) }
+    std.f32.clamp(x, lo, hi)
 }
 
 // ── Text ──────────────────────────────────────────────────────────────────────────────────────
@@ -150,7 +208,7 @@ pub fn kind_symbol(k: u64) -> str {
 }
 
 pub fn var_name(var: u64) -> str {
-    if var == VAR_TIME { "Time" } else if var == VAR_SCORE { "Score" } else if var == VAR_KILLS { "Kills" } else { "Number" }
+    if var == VAR_TIME { "Time" } else if var == VAR_SCORE { "Score" } else if var == VAR_KILLS { "Kills" } else if var == VAR_GROUP { "Group" } else { "Number" }
 }
 
 /// A number as text: up to three decimals, no trailing zeros, a minus sign when negative.
@@ -163,22 +221,36 @@ pub fn slot_text(b: Block) -> str {
     if b.var == VAR_NUMBER { num_text(b.a) } else { var_name(b.var).clone() }
 }
 
-/// One block as text: "Time", "× 0.08", "Clamp 1 10", "Round".
-pub fn block_text(b: Block) -> str {
-    if b.kind == BK_START { return slot_text(b) }
-    if b.kind == BK_ROUND { return kind_symbol(b.kind).clone() }
-    if b.kind == BK_CLAMP { return "Clamp ${num_text(b.a)} ${num_text(b.b)}" }
-    "${kind_symbol(b.kind)} ${slot_text(b)}"
+/// Block i's first slot as text; a group goes in parentheses.
+pub fn slot_text_at(stack: [Block], i: u64) -> str {
+    if stack[i].var != VAR_GROUP { return slot_text(stack[i]) }
+    if i + 1 < stack.len() && stack[i + 1].depth == stack[i].depth + 1 { "(${group_text(stack, i + 1)})" } else { "()" }
 }
 
-/// A stack as one line, blocks separated by " | ": "Time | × 0.08 | + 3 | Min 10".
-pub fn stack_text(stack: [Block]) -> str {
+/// Block i as text: "Time", "× 0.08", "− (Time | × 0.5)", "Clamp 1 10", "Round".
+pub fn block_text_at(stack: [Block], i: u64) -> str {
+    let b = stack[i]
+    if b.kind == BK_START { return slot_text_at(stack, i) }
+    if b.kind == BK_ROUND { return kind_symbol(b.kind).clone() }
+    if b.kind == BK_CLAMP { return "Clamp ${num_text(b.a)} ${num_text(b.b)}" }
+    "${kind_symbol(b.kind)} ${slot_text_at(stack, i)}"
+}
+
+/// The group (or stack) starting at i, blocks separated by " | ".
+pub fn group_text(stack: [Block], i: u64) -> str {
     let s = ""
-    for i in 0..stack.len() {
-        if i > 0 { s.push(" | ") }
-        s.push(block_text(stack[i]))
+    let order = siblings(stack, i)
+    for k in 0..order.len() {
+        if k > 0 { s.push(" | ") }
+        s.push(block_text_at(stack, order[k]))
     }
     s
+}
+
+/// A stack as one line: "Time | × 0.08 | + 3 | Min 10". Empty for an empty stack.
+pub fn stack_text(stack: [Block]) -> str {
+    if stack.is_empty() { return "" }
+    group_text(stack, 0)
 }
 
 /// Every difficulty stack as "Name: stack" lines, for the saved text and Copy.
@@ -193,22 +265,59 @@ pub fn stacks_text(stacks: [Vec<Block>]) -> str {
     s
 }
 
-priv fn read_slot(t: str) -> Option<Block> {
-    let w = t.trim()
-    for var in 1..VAR_COUNT {
-        if w == var_name(var) { return .Some(Block { kind: BK_START, var: var }) }
-    }
-    let clean = w.replace(",", ".").replace("−", "-")
+priv fn read_number(t: str) -> Option<f32> {
+    let clean = t.trim().replace(",", ".").replace("−", "-")
     let n = std.num.parse_f64(clean) ?? 1000000000000.0
     if n > 1000000.0 || n < -1000000.0 { return .None }
-    .Some(Block { kind: BK_START, a: n.to_f32() })
+    .Some(n.to_f32())
 }
 
-/// Reads one block's text (see `block_text`). Accepts - * x / for − × ÷ too.
-pub fn read_block(t: str, first: bool) -> Option<Block> {
+/// Splits a line at the " | " that aren't inside parentheses.
+priv fn split_top(line: str) -> Vec<str> {
+    let parts: Vec<str> = []
+    let open: u64 = 0
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < line.len() {
+        let c = line.byte(i)
+        if c == 40 { open += 1 }
+        if c == 41 && open > 0 { open -= 1 }
+        if open == 0 && line.matches_at(i, " | ") {
+            parts.push(line[start..i].clone())
+            start = i + 3
+            i += 3
+            continue
+        }
+        i += 1
+    }
+    parts.push(line[start..line.len()].clone())
+    parts
+}
+
+/// Reads a slot ("Time", "2.5" or "(…)") for a block of `kind` at `depth`: the block, then its
+/// group's blocks if it holds one.
+priv fn read_slot(t: str, kind: u64, depth: u64) -> Option<Vec<Block>> {
     let w = t.trim()
-    if first { return read_slot(w) }
-    if w == "Round" { return .Some(Block { kind: BK_ROUND }) }
+    if w.starts_with("(") && w.ends_with(")") {
+        if depth + 1 > MAX_DEPTH { return .None }
+        let .Some(inner) = read_group(w[1..(w.len() - 1)], depth + 1) else { return .None }
+        let out: Vec<Block> = [Block { kind: kind, var: VAR_GROUP, depth: depth }]
+        for b in inner { out.push(b) }
+        return .Some(out)
+    }
+    for var in 1..VAR_GROUP {
+        if w == var_name(var) { return .Some([Block { kind: kind, var: var, depth: depth }]) }
+    }
+    let .Some(n) = read_number(w) else { return .None }
+    .Some([Block { kind: kind, a: n, depth: depth }])
+}
+
+/// Reads one block's text (see `block_text_at`), with any group it holds. Accepts - * x / for
+/// − × ÷ too.
+priv fn read_part(t: str, first: bool, depth: u64) -> Option<Vec<Block>> {
+    let w = t.trim()
+    if first { return read_slot(w, BK_START, depth) }
+    if w == "Round" { return .Some([Block { kind: BK_ROUND, depth: depth }]) }
     let space = w.find(" ") ?? std.u64.MAX
     if space == std.u64.MAX { return .None }
     let head = w[0..space].trim()
@@ -235,24 +344,31 @@ pub fn read_block(t: str, first: bool) -> Option<Block> {
     if kind == BK_CLAMP {
         let gap = rest.find(" ") ?? std.u64.MAX
         if gap == std.u64.MAX { return .None }
-        let .Some(lo) = read_slot(rest[0..gap]) else { return .None }
-        let .Some(hi) = read_slot(rest[(gap + 1)..rest.len()]) else { return .None }
-        if lo.var != VAR_NUMBER || hi.var != VAR_NUMBER { return .None }
-        return .Some(Block { kind: BK_CLAMP, a: lo.a, b: hi.a })
+        let .Some(lo) = read_number(rest[0..gap]) else { return .None }
+        let .Some(hi) = read_number(rest[(gap + 1)..rest.len()]) else { return .None }
+        return .Some([Block { kind: BK_CLAMP, a: lo, b: hi, depth: depth }])
     }
-    let .Some(slot) = read_slot(rest) else { return .None }
-    .Some(Block { kind: kind, ..slot })
+    read_slot(rest, kind, depth)
 }
 
-/// Reads a stack line ("Time | × 0.08"). Returns nothing if any block can't be read.
-pub fn read_stack(line: str) -> Option<Vec<Block>> {
+priv fn read_group(line: str, depth: u64) -> Option<Vec<Block>> {
     let blocks: Vec<Block> = []
-    for part in line.split(" | ") {
-        if blocks.len() >= MAX_BLOCKS { return .None }
-        let .Some(b) = read_block(part, blocks.is_empty()) else { return .None }
-        blocks.push(b)
+    let first = true
+    for part in split_top(line) {
+        let .Some(bs) = read_part(part, first, depth) else { return .None }
+        for b in bs { blocks.push(b) }
+        first = false
     }
     if blocks.is_empty() { return .None }
+    .Some(blocks)
+}
+
+/// Reads a stack line ("Time | − (Time | × 0.5)"). Returns nothing if any block can't be read
+/// or there are too many. An empty line is an empty stack.
+pub fn read_stack(line: str) -> Option<Vec<Block>> {
+    if line.trim().is_empty() { return .Some([]) }
+    let .Some(blocks) = read_group(line, 0) else { return .None }
+    if blocks.len() > MAX_BLOCKS { return .None }
     .Some(blocks)
 }
 
@@ -264,7 +380,10 @@ pub fn load_stacks(mut stacks: Vec<Vec<Block>>, text: str) {
         let name = line[0..colon].trim()
         for d in 0..DIFF_COUNT {
             if diff_name(d) == name {
-                if read_stack(line[(colon + 1)..line.len()].clone()) is .Some(s) { stacks[d] = s }
+                if read_stack(line[(colon + 1)..line.len()]) is .Some(s) {
+                    // An untouched copy of the first build's default is the new default: empty.
+                    stacks[d] = if s == first_default(d) { [] } else { s }
+                }
             }
         }
     }

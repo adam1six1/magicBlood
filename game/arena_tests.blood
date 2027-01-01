@@ -128,7 +128,7 @@ test "Glyph Arena keeps its own debug values and best score" {
     assert a.arena.settings_dirty
     assert !a.magic_blood.settings_dirty
     let text = debug_settings_text(a)
-    let want: [str; 5] = ["Special Chance: 5\n", "Cross Time: 6\n", "Turn Rate: 90\n", "Player Speed: 1\n", "Spawn Cap: Time | × 0.08 | + 3 | Min 10\n"]
+    let want: [str; 6] = ["Special Chance: 5\n", "Cross Time: 6\n", "Turn Rate: 90\n", "Player Speed: 1\n", "Plain Spawn Cap: 5\n", "Spawn Cap: \n"]
     for line in want { assert text.contains(line) }
     let b = App.new(390.0, 844.0, 1)
     load(mut b, ARENA_DEBUG_KEY, "Cross Time: 3\nSpecial Chance: 20")
@@ -315,6 +315,6 @@ test "special circles carry only the special glyph and move at their own speed" 
 test "Glyph Arena fills up to its cap" {
     let a = App.new(390.0, 844.0, 5)
     open_link(mut a, "glyph-arena")
-    arena_ticks(mut a, 0.6)
-    assert live_foes(a.arena) == 3
+    arena_ticks(mut a, 1.2)
+    assert live_foes(a.arena) == 5
 }

@@ -311,6 +311,11 @@ pub fn set_game_stack(mut a: App, d: u64, move stack: Vec<Block>) {
 }
 
 /// The current game's difficulty value `d` right now.
+/// The current game's plain number for difficulty value d (used while its stack is empty).
+pub fn game_plain(a: App, d: u64) -> f32 {
+    if a.current == GAME_ARENA { a.arena.tune[AROW_PLAIN + d] } else { a.magic_blood.tune[ROW_PLAIN + d] }
+}
+
 pub fn game_diff_now(a: App, d: u64) -> f32 {
     let (cap, speed, gap) = if a.current == GAME_ARENA {
         (a.arena.cap_now, a.arena.speed_now, a.arena.gap_now)
@@ -363,7 +368,7 @@ pub fn debug_items(a: App) -> Vec<DebugItem> {
     actions.push(DebugItem { kind: ITEM_LINK, id: LINK_ENEMIES, label: "Enemies", detail: "speed, chance and more for each kind" })
     actions.push(DebugItem { kind: ITEM_SECTION, label: "Difficulty" })
     for d in 0..DIFF_COUNT {
-        actions.push(DebugItem { kind: ITEM_LINK, id: LINK_DIFF + d, label: "${diff_name(d)} (now ${num_text(game_diff_now(a, d))})", detail: stack_text(game_stack(a, d).view_of()) })
+        actions.push(DebugItem { kind: ITEM_LINK, id: LINK_DIFF + d, label: "${diff_name(d)} (now ${num_text(game_diff_now(a, d))})", detail: link_detail(a, d) })
     }
     // Find where Tools ends: the second section header.
     let cut = loop (i: u64 = 1) {
@@ -374,7 +379,11 @@ pub fn debug_items(a: App) -> Vec<DebugItem> {
     let all: Vec<DebugItem> = []
     for i in 0..cut { all.push(items[i].clone()) }
     for it in actions { all.push(it.clone()) }
-    for i in cut..items.len() { all.push(items[i].clone()) }
+    for i in cut..items.len() {
+        // The plain difficulty numbers join the Difficulty links under one heading.
+        if i == cut && items[i].kind == ITEM_SECTION && items[i].label == "Difficulty" { continue }
+        all.push(items[i].clone())
+    }
     all.push(DebugItem { kind: ITEM_SECTION, label: "Stats" })
     for (label, value) in game_stats(a) {
         all.push(DebugItem { kind: ITEM_STAT, label: label.clone(), detail: value.clone() })
@@ -606,9 +615,11 @@ pub fn press_button(mut a: App, b: u64) {
     } else if b == BUTTON_BLOCKS_RESET {
         set_game_stack(mut a, a.block_diff, move default_stack(a.block_diff))
     } else if b >= BUTTON_PALETTE && b < BUTTON_PALETTE + 20 {
-        add_block(mut a, b - BUTTON_PALETTE, std.u64.MAX)
+        add_block(mut a, b - BUTTON_PALETTE)
     } else if b >= BUTTON_BLOCK_VAR && b < BUTTON_BLOCK_VAR + MAX_BLOCKS {
         cycle_var(mut a, b - BUTTON_BLOCK_VAR)
+    } else if b >= BUTTON_BLOCK_DELETE && b < BUTTON_BLOCK_DELETE + MAX_BLOCKS {
+        delete_block(mut a, b - BUTTON_BLOCK_DELETE)
     } else if b == BUTTON_PAUSE {
         release_fingers(mut a)
         a.screen = SCREEN_PAUSED
@@ -765,5 +776,24 @@ pub fn pointer_cancel(mut a: App, id: u64) {
     if id != a.draw_id { return }
     a.draw_id = NO_POINTER
     a.pressing = false
+    a.drag = DRAG_NONE
     a.stroke.clear()
+}
+
+/// A Difficulty link's second line: its stack as text, or what it uses while empty.
+priv fn link_detail(a: App, d: u64) -> str {
+    let stack = game_stack(a, d)
+    if stack.is_empty() { return "No blocks: plain number ${num_text(game_plain(a, d))}" }
+    // As many top-level blocks as fit on one line.
+    let line = ""
+    for i in siblings(stack.view_of(), 0) {
+        let part = block_text_at(stack.view_of(), i)
+        if !line.is_empty() && line.len() + 3 + part.len() > 38 {
+            line.push(" | …")
+            return line
+        }
+        if !line.is_empty() { line.push(" | ") }
+        line.push(part)
+    }
+    line
 }

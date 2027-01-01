@@ -588,15 +588,19 @@ test "debug values and difficulty stacks round-trip through the saved text" {
     let text = settings_text(g)
     assert text.contains("Gravity: 0.8\n")
     assert text.contains("Special Chance: 12\n")
-    assert text.contains("Spawn Cap: Time | × 0.08 | + 3 | Min 10\n")
+    assert text.contains("Spawn Cap: \n")
     assert text.contains("Spawn Gap: Score | ÷ -4 | Clamp 0.1 2 | Round\n")
     let h = MagicBlood.new(390.0, 844.0, 1)
     load_settings(mut h, text)
     assert settings_text(h) == text
-    load_settings(mut h, "nonsense\nBase Fall Time: banana\nLanes: 4\nSpawn Cap: Time | bogus 3")
+    load_settings(mut h, "nonsense\nBase Fall Time: banana\nLanes: 4\nSpawn Gap: Time | bogus 3")
     assert row_text(h, ROW_BASE_FALL) == "6.5"
     assert row_text(h, ROW_LANES) == "4"
-    assert stack_text(h.stacks[DIFF_CAP].view_of()) == "Time | × 0.08 | + 3 | Min 10"
+    assert stack_text(h.stacks[DIFF_GAP].view_of()) == "Score | ÷ -4 | Clamp 0.1 2 | Round"
+    // A stack saved by the first block build, never edited, loads as the new empty default.
+    load_settings(mut h, "Spawn Cap: Time | × 0.08 | + 3 | Min 10\nSpawn Gap: 0.2\nBase Speed: 1 | × 2")
+    assert h.stacks[DIFF_CAP].is_empty() && h.stacks[DIFF_GAP].is_empty()
+    assert stack_text(h.stacks[DIFF_SPEED].view_of()) == "1 | × 2"
 }
 
 test "no enemy has two balloons with the same symbol" {
@@ -646,14 +650,14 @@ test "remaining balloons slide together and stay centered after a pop" {
 test "the defaults keep today's values, and Reset goes back to them" {
     let g = MagicBlood.new(390.0, 844.0, 7)
     let text = settings_text(g)
-    let want: [str; 7] = ["Base Fall Time: 7\n", "Grey Speed: 1\n", "Yellow Speed: 0.78\n", "Special Speed: 0.95\n", "Special Chance: 5\n", "Yellow Chance: 15\n", "Lanes: 3\n"]
+    let want: [str; 10] = ["Base Fall Time: 7\n", "Grey Speed: 1\n", "Yellow Speed: 0.78\n", "Special Speed: 0.95\n", "Special Chance: 5\n", "Yellow Chance: 15\n", "Lanes: 3\n", "Plain Spawn Cap: 5\n", "Plain Base Speed: 1\n", "Plain Spawn Gap: 0.2\n"]
     for line in want { assert text.contains(line) }
     type_row(mut g, ROW_LANES, "1")
     let four: Vec<Block> = [Block { kind: BK_START, a: 4.0 }]
     g.stacks[DIFF_CAP] = four
     reset_settings(mut g)
     assert row_text(g, ROW_LANES) == "3"
-    assert stack_text(g.stacks[DIFF_CAP].view_of()) == "Time | × 0.08 | + 3 | Min 10"
+    assert g.stacks[DIFF_CAP].is_empty()
 }
 
 /// How many 4-byte words the draw command at byte `i` takes.
@@ -906,6 +910,7 @@ test "the special glyph drawn on screen pops the special enemy and fills the met
 test "spawning fills up to the cap, one every spawn gap" {
     let g = MagicBlood.new(390.0, 844.0, 3)
     set_row(mut g, ROW_SPECIAL_CHANCE, 0.0)
+    set_row(mut g, ROW_PLAIN + DIFF_CAP, 3.0)
     start_run(mut g)
     assert g.cap_now == 3.0
     // 0.2 s apart: three enemies within about 0.6 s, then no more until the cap rises.
@@ -915,7 +920,9 @@ test "spawning fills up to the cap, one every spawn gap" {
     assert live_enemies(g) == 3
     for _ in 0..10 { step(mut g, 0.05) }
     assert live_enemies(g) == 3
-    // After 25 s the cap is 5.
+    // A stack (Time × 0.08 + 3) raises it: 5 after 25 s.
+    let cap: Vec<Block> = [Block { kind: BK_START, var: VAR_TIME }, Block { kind: BK_MUL, a: 0.08 }, Block { kind: BK_ADD, a: 3.0 }]
+    g.stacks[DIFF_CAP] = cap
     g.alive_time = 25.0
     for _ in 0..12 { step(mut g, 0.05) }
     assert live_enemies(g) == 5
@@ -923,7 +930,7 @@ test "spawning fills up to the cap, one every spawn gap" {
 }
 
 test "difficulty stacks run top to bottom, held inside each value's range" {
-    let cap = default_stack(DIFF_CAP)
+    let cap: Vec<Block> = [Block { kind: BK_START, var: VAR_TIME }, Block { kind: BK_MUL, a: 0.08 }, Block { kind: BK_ADD, a: 3.0 }, Block { kind: BK_MIN, a: 10.0 }]
     assert run_stack(cap.view_of(), Vars { time: 0.0 }) == 3.0
     assert std.f32.abs(run_stack(cap.view_of(), Vars { time: 50.0 }) - 7.0) < 0.0001
     assert run_stack(cap.view_of(), Vars { time: 500.0 }) == 10.0
@@ -943,15 +950,36 @@ test "difficulty stacks run top to bottom, held inside each value's range" {
     // Dividing by 0 and a square root of -8 are skipped; Clamp takes its ends in either order.
     assert run_stack(bad.view_of(), Vars {}) == -8.0
     let stacks = default_stacks()
+    // Empty: the plain number, held in range.
+    assert diff_value(stacks.view_of(), DIFF_CAP, Vars {}, 5.0) == 5.0
+    assert diff_value(stacks.view_of(), DIFF_GAP, Vars {}, 0.0) == 0.02
     let huge: Vec<Block> = [Block { kind: BK_START, a: 999.0 }]
     stacks[DIFF_CAP] = huge
-    assert diff_value(stacks.view_of(), DIFF_CAP, Vars {}) == 50.0
+    assert diff_value(stacks.view_of(), DIFF_CAP, Vars {}, 5.0) == 50.0
+    // 10 − (Time × 0.5), with a group inside the group: 10 − (Time × (1 + 1)) × 0.5 at 4 s = 6.
+    let nested: Vec<Block> = [
+        Block { kind: BK_START, a: 10.0 },
+        Block { kind: BK_SUB, var: VAR_GROUP },
+        Block { kind: BK_START, var: VAR_TIME, depth: 1 },
+        Block { kind: BK_MUL, var: VAR_GROUP, depth: 1 },
+        Block { kind: BK_START, a: 1.0, depth: 2 },
+        Block { kind: BK_ADD, a: 1.0, depth: 2 },
+        Block { kind: BK_MUL, a: 0.5, depth: 1 },
+    ]
+    assert run_stack(nested.view_of(), Vars { time: 4.0 }) == 6.0
+    assert stack_text(nested.view_of()) == "10 | − (Time | × (1 | + 1) | × 0.5)"
+    assert (read_stack("10 | - (Time | * (1 | + 1) | * 0.5)") ?? []) == nested
+    // A group can also start a stack.
+    let first = read_stack("(Time | × 2) | + 1") ?? []
+    assert first.len() == 4 && first[0].var == VAR_GROUP
+    assert run_stack(first.view_of(), Vars { time: 3.0 }) == 7.0
 }
 
 test "stack text reads back, and broken text is refused" {
     for d in 0..DIFF_COUNT {
         let s = default_stack(d)
-        let back = read_stack(stack_text(s.view_of())) ?? []
+        assert s.is_empty()
+        let back = read_stack(stack_text(s.view_of())) ?? [Block { kind: BK_ROUND }]
         assert back == s
     }
     let t = "Kills | - 2 | * 1.5 | / 3 | Power 2 | Clamp 10 1 | Round | Max Score"
@@ -959,6 +987,8 @@ test "stack text reads back, and broken text is refused" {
     assert s.len() == 8
     assert stack_text(s.view_of()) == "Kills | − 2 | × 1.5 | ÷ 3 | Power 2 | Clamp 10 1 | Round | Max Score"
     assert read_stack("Time | Clamp Time 3") is .None
-    assert read_stack("Time | + 1 | + 1 | + 1 | + 1 | + 1 | + 1 | + 1 | + 1") is .None
-    assert read_stack("") is .None
+    assert read_stack("Time | + 1 | + 1 | + 1 | + 1 | + 1 | + 1 | + 1 | + 1 | + 1 | + 1") is .None
+    assert read_stack("Time | + (1 | + (2 | + (3 | + (4))))") is .None
+    assert read_stack("Time | + (1") is .None
+    assert read_stack("Time | Clamp (1) 3") is .None
 }

@@ -50,9 +50,11 @@ pub const AROW_PITCH_STEP: u64 = 6
 pub const AROW_REGULAR_SPEED: u64 = 7
 pub const AROW_SPECIAL_CHANCE: u64 = 8
 pub const AROW_SPECIAL_SPEED: u64 = 9
+/// The plain difficulty numbers (`AROW_PLAIN + d`), used while that value's stack is empty.
+pub const AROW_PLAIN: u64 = 10
 /// The shared rows (`shared_tune`) start here.
-pub const AROW_SHARED: u64 = 10
-pub const ARENA_ROWS: u64 = 21
+pub const AROW_SHARED: u64 = 13
+pub const ARENA_ROWS: u64 = 24
 
 /// Where the joystick sits. Floating: it appears wherever a thumb first touches under the arena.
 pub const STICK_BOTTOM_LEFT: u64 = 0
@@ -221,9 +223,9 @@ pub fn arena_start(mut g: Arena) {
 /// The difficulty values for this moment of the run, from their stacks.
 pub fn arena_difficulty(mut g: Arena) {
     let v = Vars { time: g.alive_time, score: g.score.to_f32(), kills: g.score.to_f32() }
-    g.cap_now = diff_value(g.stacks.view_of(), DIFF_CAP, v)
-    g.speed_now = diff_value(g.stacks.view_of(), DIFF_SPEED, v)
-    g.gap_now = diff_value(g.stacks.view_of(), DIFF_GAP, v)
+    g.cap_now = diff_value(g.stacks.view_of(), DIFF_CAP, v, g.tune[AROW_PLAIN + DIFF_CAP])
+    g.speed_now = diff_value(g.stacks.view_of(), DIFF_SPEED, v, g.tune[AROW_PLAIN + DIFF_SPEED])
+    g.gap_now = diff_value(g.stacks.view_of(), DIFF_GAP, v, g.tune[AROW_PLAIN + DIFF_GAP])
 }
 
 /// Circles still coming (popping ones don't count toward the cap).
@@ -412,6 +414,8 @@ pub fn arena_tune(id: u64) -> Tune {
         Tune { section: "Popping", name: "Stagger", unit: "seconds between chained pops", lo: 0.0, hi: 2.0, def: STAGGER_SECONDS }
     } else if id == AROW_PITCH_STEP {
         Tune { section: "Popping", name: "Pitch Step", unit: "semitones higher each pop", lo: 0.0, hi: 12.0, def: CHAIN_PITCH_SEMITONES }
+    } else if id >= AROW_PLAIN && id < AROW_PLAIN + DIFF_COUNT {
+        plain_tune(id - AROW_PLAIN)
     } else {
         shared_tune(id - AROW_SHARED)
     }
@@ -428,6 +432,7 @@ pub fn arena_order() -> Vec<u64> {
     [
         AROW_SHARED + SH_TIME_SCALE, AROW_SHARED + SH_INVINCIBLE, AROW_SHARED + SH_PAUSE_SPAWN,
         AROW_SHARED + SH_HITBOXES, AROW_SHARED + SH_STATS,
+        AROW_PLAIN + DIFF_CAP, AROW_PLAIN + DIFF_SPEED, AROW_PLAIN + DIFF_GAP,
         AROW_CROSS_TIME, AROW_TURN_RATE, AROW_CIRCLE_SIZE,
         AROW_PLAYER_SPEED, AROW_PLAYER_SIZE,
         AROW_STAGGER, AROW_PITCH_STEP,
