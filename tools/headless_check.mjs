@@ -80,6 +80,8 @@ globalThis.localStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k,
 let clipboardText = null;
 Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async (t) => { clipboardText = t; } } }, configurable: true });
 globalThis.window = { devicePixelRatio: 3, addEventListener: on('window'), AudioContext: FakeAudioContext };
+const loadedArt = [];
+globalThis.Image = class { set src(v) { this._src = v; loadedArt.push(v); this.complete = true; this.naturalWidth = 64; } get src() { return this._src; } };
 let frames = [];
 globalThis.requestAnimationFrame = (fn) => { frames.push(fn); };
 globalThis.fetch = async () => {
@@ -277,6 +279,12 @@ for (let round = 0; round < 6; round++) {
 }
 fire('pointerup', stick[0], stick[1], 2);
 if (soundsPlayed <= popsBefore) throw new Error('no circle popped in Glyph Arena');
+const drawn = calls.filter((c) => c[0] === 'drawImage').map((c) => c[1].src.split('?')[0]);
+if (!drawn.includes('art/joystick_circle_pad_a.svg') || !drawn.includes('art/joystick_circle_nub_a.svg')) throw new Error(`joystick pictures not drawn: ${[...new Set(drawn)]}`);
+console.log('ok  joystick drawn with the pad and knob pictures');
+for (const f of ['joystick_circle_pad_a.svg', 'joystick_circle_nub_a.svg', 'License.txt']) {
+  if (!fs.existsSync(path.join(web, 'art', f))) throw new Error(`missing web/art/${f}`);
+}
 console.log(`ok  Glyph Arena: ${soundsPlayed - popsBefore} pops while steering, screen ${JSON.stringify(lastFrameTexts())}`);
 runFrames(20);
 expectText('Glyph Arena ends when a circle reaches the player', 'Game over');

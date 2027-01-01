@@ -17,6 +17,8 @@ Enemies are squares hanging from balloons, sliding down from behind the ceiling.
 
 A top-down round arena. Steer your circle with the joystick under the arena. Circles with symbols come in from the edge, aimed at you. Draw a symbol with another finger to pop every circle showing it; if one touches you, the run is over.
 
+The joystick art is from Kenney's Mobile Controls (www.kenney.nl), CC0; see `web/art/License.txt`.
+
 ## How it's built
 
 All the game's rules, input handling, layout and drawing decisions are Blood code in `game/`. Blood builds them into `web/magicblood.wasm`, a module with no imports. The page's JavaScript (`web/magicblood.js`) only passes touches in and paints the list of shapes the module writes each frame onto a canvas.

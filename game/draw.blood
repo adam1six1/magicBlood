@@ -18,6 +18,7 @@
 ///                  into, showing `bytes`; the page sends what they type back with `mb_type`
 ///  11 SAVE         key_count key... (padded) byte_count bytes... (padded): save this text on the
 ///                  device under `key`; the page hands it back with `mb_load` on the next visit
+///  12 IMAGE        id x y w h: draw picture `id` (the page's list of art files) in that box
 namespace magicblood
 
 pub const OP_CLEAR: u64 = 1
@@ -31,6 +32,7 @@ pub const OP_SOUND: u64 = 8
 pub const OP_RELOAD: u64 = 9
 pub const OP_FIELD: u64 = 10
 pub const OP_SAVE: u64 = 11
+pub const OP_IMAGE: u64 = 12
 
 pub const ALIGN_CENTER: u64 = 0
 pub const ALIGN_LEFT: u64 = 1
@@ -127,6 +129,17 @@ pub fn box_outline(mut out: [u8], mut pen: Pen, b: Rect, radius: f32, width: f32
     q(mut out, mut pen, radius)
     q(mut out, mut pen, width)
     word(mut out, mut pen, color)
+}
+
+/// Picture `id` stretched over `b`.
+pub fn image(mut out: [u8], mut pen: Pen, id: u64, b: Rect) {
+    if !fits(out, mut pen, 6) { return }
+    word(mut out, mut pen, OP_IMAGE)
+    word(mut out, mut pen, id)
+    q(mut out, mut pen, b.x)
+    q(mut out, mut pen, b.y)
+    q(mut out, mut pen, b.w)
+    q(mut out, mut pen, b.h)
 }
 
 pub fn text(mut out: [u8], mut pen: Pen, x: f32, y: f32, size: f32, color: u64, align: u64, s: str) {

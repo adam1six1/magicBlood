@@ -160,3 +160,27 @@ test "the arena draws while playing and paused" {
     press_button(mut a, BUTTON_PAUSE)
     assert render(mut buf, a) > 200
 }
+
+test "the joystick draws with its two pictures, the knob following the finger" {
+    let a = quiet_arena()
+    let s = stick_center(a.w, a.h)
+    pointer_down(mut a, 5, Pt { x: s.x + 10.0, y: s.y })
+    pointer_move(mut a, 5, Pt { x: s.x + 200.0, y: s.y })
+    let buf: [u8; 32768] = [0u8; 32768]
+    let n = render(mut buf, a)
+    let pictures: Vec<u64> = []
+    let knob_x: f32 = 0.0
+    let i: u64 = 0
+    while i + 4 <= n {
+        if buf[i].to_u64() == OP_IMAGE {
+            let id = word_at(buf, i, 1)
+            pictures.push(id)
+            if id == IMAGE_STICK_KNOB { knob_x = word_at(buf, i, 2).to_f32() / 4.0 + STICK_KNOB_SIZE * 0.5 }
+        }
+        i = i + 4 * words_of(buf, i, n)
+    }
+    assert pictures.len() == 2
+    assert pictures[0] == IMAGE_STICK_PAD && pictures[1] == IMAGE_STICK_KNOB
+    // The knob stops at the pad's rim however far the finger goes.
+    assert std.f32.abs(knob_x - (s.x + STICK_RADIUS)) < 1.0
+}

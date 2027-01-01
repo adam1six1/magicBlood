@@ -18,8 +18,14 @@ pub const ARENA_ENEMY_RADIUS: f32 = 0.1
 pub const ARENA_LEAVE: f32 = 1.25
 /// Room under the arena for the joystick, in CSS pixels.
 pub const STICK_AREA: f32 = 210.0
+/// The joystick art is Kenney's Mobile Controls, circle style A (CC0, `web/art/License.txt`),
+/// drawn at its own size: a 128 px pad whose inner rim has a radius of 58, and a 64 px knob.
 pub const STICK_RADIUS: f32 = 58.0
-pub const STICK_KNOB: f32 = 26.0
+pub const STICK_PAD_SIZE: f32 = 128.0
+pub const STICK_KNOB_SIZE: f32 = 64.0
+/// The page's art files (see `IMAGES` in `web/magicblood.js`).
+pub const IMAGE_STICK_PAD: u64 = 1
+pub const IMAGE_STICK_KNOB: u64 = 2
 
 pub const COLOR_PLAYER: u64 = 0xf2f2f7ff
 pub const COLOR_ARENA: u64 = 0x1b1e2bff
@@ -370,7 +376,8 @@ pub fn draw_arena(mut out: [u8], mut pen: Pen, g: Arena, w: f32, h: f32, knob: P
         ring(mut out, mut pen, at.x, at.y, er * (1.0 + 0.6 * t), 4.0, (pop.color & 0xffffff00) | alpha)
     }
     let s = stick_center(w, h)
-    disc(mut out, mut pen, s.x, s.y, STICK_RADIUS, COLOR_BUTTON)
-    ring(mut out, mut pen, s.x, s.y, STICK_RADIUS, 2.0, COLOR_BUTTON_EDGE)
-    disc(mut out, mut pen, knob.x, knob.y, STICK_KNOB, COLOR_DIM)
+    let pad = STICK_PAD_SIZE * 0.5
+    image(mut out, mut pen, IMAGE_STICK_PAD, Rect { x: s.x - pad, y: s.y - pad, w: STICK_PAD_SIZE, h: STICK_PAD_SIZE })
+    let nub = STICK_KNOB_SIZE * 0.5
+    image(mut out, mut pen, IMAGE_STICK_KNOB, Rect { x: knob.x - nub, y: knob.y - nub, w: STICK_KNOB_SIZE, h: STICK_KNOB_SIZE })
 }

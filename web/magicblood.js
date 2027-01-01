@@ -29,6 +29,15 @@ async function load() {
   }
 }
 
+// Art files, by the id Blood's IMAGE command names (see `IMAGE_*` in game/arena.blood).
+const IMAGES = ['', 'art/joystick_circle_pad_a.svg', 'art/joystick_circle_nub_a.svg'];
+const pictures = IMAGES.map((src) => {
+  if (!src || typeof Image === 'undefined') return null;
+  const img = new Image();
+  img.src = `${src}?v=${BUILD}`;
+  return img;
+});
+
 const colors = new Map();
 function css(c) {
   let s = colors.get(c);
@@ -136,6 +145,13 @@ function paint(memory, ptr, bytes) {
         saves.push([decoder.decode(u8.subarray(kstart, kstart + klen)),
           decoder.decode(u8.subarray(vstart, vstart + vlen))]);
         i = v + 1 + ((vlen + 3) >> 2); break;
+      }
+      case 12: { // IMAGE id x y w h
+        const img = pictures[q[i + 1]];
+        if (img && img.complete && img.naturalWidth) {
+          ctx.drawImage(img, q[i + 2] / 4, q[i + 3] / 4, q[i + 4] / 4, q[i + 5] / 4);
+        }
+        i += 6; break;
       }
       case 10: { // FIELD row x y w h length bytes
         const len = q[i + 6];
