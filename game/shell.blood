@@ -10,8 +10,6 @@ pub const SCREEN_PAUSED: u64 = 2
 pub const SCREEN_OVER: u64 = 3
 pub const SCREEN_DEBUG: u64 = 4
 pub const SCREEN_LIST: u64 = 5
-/// A game's own start screen: its name, its best score, Play and Home.
-pub const SCREEN_TITLE: u64 = 6
 
 /// The games in the collection, in list order.
 pub const GAME_MAGIC_BLOOD: u64 = 0
@@ -33,7 +31,6 @@ pub const COLOR_BUTTON_EDGE: u64 = 0x4a4e66ff
 pub const COLOR_SHADE: u64 = 0x0b0c12d0
 
 pub const BUTTON_NONE: u64 = 0
-pub const BUTTON_PLAY: u64 = 1
 pub const BUTTON_RESUME: u64 = 2
 pub const BUTTON_RETRY: u64 = 3
 pub const BUTTON_QUIT: u64 = 4
@@ -100,14 +97,6 @@ pub fn game_name(game: u64) -> str {
 /// The name a game's own link uses: `?game=<slug>`.
 pub fn game_slug(game: u64) -> str {
     if game == GAME_MAGIC_BLOOD { "magic-blood" } else { "" }
-}
-
-pub fn game_title(game: u64) -> str {
-    if game == GAME_MAGIC_BLOOD { "MAGIC BLOOD" } else { "" }
-}
-
-pub fn game_tagline(game: u64) -> str {
-    if game == GAME_MAGIC_BLOOD { "Pop every balloon before it lands" } else { "" }
 }
 
 pub fn game_score(a: App) -> u64 { a.magic_blood.score }
@@ -186,7 +175,6 @@ pub fn button_rect(a: App, top: f32, i: u64) -> Rect {
 
 pub fn home_buttons_top(a: App) -> f32 { a.h * 0.45 }
 pub fn list_buttons_top(a: App) -> f32 { a.h * 0.3 }
-pub fn title_buttons_top(a: App) -> f32 { a.h * 0.55 }
 pub fn pause_buttons_top(a: App) -> f32 { a.h * 0.42 }
 pub fn over_buttons_top(a: App) -> f32 { a.h * 0.55 }
 
@@ -200,9 +188,6 @@ pub fn button_at(a: App, p: Pt) -> u64 {
             if button_rect(a, list_buttons_top(a), g).contains(p) { return BUTTON_GAME + g }
         }
         if button_rect(a, list_buttons_top(a), GAME_COUNT).contains(p) { return BUTTON_HOME }
-    } else if a.screen == SCREEN_TITLE {
-        if button_rect(a, title_buttons_top(a), 0).contains(p) { return BUTTON_PLAY }
-        if button_rect(a, title_buttons_top(a), 1).contains(p) { return BUTTON_HOME }
     } else if a.screen == SCREEN_PLAY {
         if pause_rect(a).contains(p) { return BUTTON_PAUSE }
         if debug_button_rect(a).contains(p) { return BUTTON_DEBUG }
@@ -240,12 +225,12 @@ pub fn quit_to_home(mut a: App) {
     a.screen = SCREEN_HOME
 }
 
-/// Opens a game's start screen from its own link (`slug`). Unknown names are ignored.
+/// Starts a game from its own link (`slug`). Unknown names are ignored.
 pub fn open_link(mut a: App, slug: str) {
     for g in 0..GAME_COUNT {
         if game_slug(g) == slug {
             a.current = g
-            a.screen = SCREEN_TITLE
+            start_game(mut a)
         }
     }
 }
@@ -255,11 +240,12 @@ pub fn press_button(mut a: App, b: u64) {
     if b == BUTTON_GAMES {
         a.screen = SCREEN_LIST
     } else if b >= BUTTON_GAME && b < BUTTON_GAME + GAME_COUNT {
+        // Picking a game in the list starts it straight away.
         a.current = b - BUTTON_GAME
-        a.screen = SCREEN_TITLE
+        start_game(mut a)
     } else if b == BUTTON_HOME {
         a.screen = SCREEN_HOME
-    } else if b == BUTTON_PLAY || b == BUTTON_RETRY {
+    } else if b == BUTTON_RETRY {
         start_game(mut a)
     } else if b == BUTTON_RESUME {
         a.screen = SCREEN_PLAY

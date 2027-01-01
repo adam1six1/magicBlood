@@ -156,14 +156,6 @@ pub fn render(mut out: [u8], a: App) -> u64 {
             draw_button(mut out, mut pen, button_rect(a, list_buttons_top(a), g), game_name(g))
         }
         draw_button(mut out, mut pen, button_rect(a, list_buttons_top(a), GAME_COUNT), "Back")
-    } else if a.screen == SCREEN_TITLE {
-        text(mut out, mut pen, mid, a.h * 0.3, std.f32.min(a.w * 0.11, 56.0), COLOR_TEXT, ALIGN_CENTER, game_title(a.current))
-        text(mut out, mut pen, mid, a.h * 0.3 + 52.0, 18.0, COLOR_DIM, ALIGN_CENTER, game_tagline(a.current))
-        if game_best(a) > 0 {
-            text(mut out, mut pen, mid, a.h * 0.3 + 90.0, 18.0, COLOR_DIM, ALIGN_CENTER, "Best ${game_best(a)}")
-        }
-        draw_button(mut out, mut pen, button_rect(a, title_buttons_top(a), 0), "Play")
-        draw_button(mut out, mut pen, button_rect(a, title_buttons_top(a), 1), "Home")
     } else if a.screen == SCREEN_PLAY {
         draw_game(mut out, mut pen, a)
         draw_trail(mut out, mut pen, a)

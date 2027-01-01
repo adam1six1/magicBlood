@@ -54,7 +54,7 @@ priv fn tick_for(mut a: App, seconds: f32) {
     for _ in 0..steps { tick(mut a, 0.05) }
 }
 
-/// Home → Play → the game list → Magic Blood → its start screen.
+/// Home → Play → the game list → Magic Blood, which starts straight away.
 priv fn open_magic_blood(mut a: App) {
     tap(mut a, center(button_rect(a, home_buttons_top(a), 0)))
     tap(mut a, center(button_rect(a, list_buttons_top(a), GAME_MAGIC_BLOOD)))
@@ -73,31 +73,22 @@ test "the app opens on the home screen; Play lists the games" {
     assert a.screen == SCREEN_HOME
 }
 
-test "picking Magic Blood opens its start screen, and Play starts a run" {
+test "picking Magic Blood in the list starts a run straight away" {
     let a = App.new(390.0, 844.0, 7)
     open_magic_blood(mut a)
-    assert a.screen == SCREEN_TITLE
-    assert a.current == GAME_MAGIC_BLOOD
-    tap(mut a, center(button_rect(a, title_buttons_top(a), 0)))
     assert a.screen == SCREEN_PLAY
+    assert a.current == GAME_MAGIC_BLOOD
     assert game_score(a) == 0
     tick(mut a, 0.02)
     assert !a.magic_blood.enemies.is_empty()
 }
 
-test "the start screen's Home button goes back home" {
-    let a = App.new(390.0, 844.0, 7)
-    open_magic_blood(mut a)
-    tap(mut a, center(button_rect(a, title_buttons_top(a), 1)))
-    assert a.screen == SCREEN_HOME
-}
-
-test "a game's own link opens its start screen; an unknown link is ignored" {
+test "a game's own link starts it; an unknown link is ignored" {
     let a = App.new(390.0, 844.0, 7)
     open_link(mut a, "nothing")
     assert a.screen == SCREEN_HOME
     open_link(mut a, game_slug(GAME_MAGIC_BLOOD))
-    assert a.screen == SCREEN_TITLE
+    assert a.screen == SCREEN_PLAY
     assert game_slug(GAME_MAGIC_BLOOD) == "magic-blood"
 }
 

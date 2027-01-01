@@ -147,9 +147,6 @@ expectText('build label', 'Build dev');
 tap(W / 2, H * 0.45 + 29);
 expectText('game list', 'Magic Blood');
 tap(W / 2, H * 0.3 + 29);
-expectText('Magic Blood start screen', 'MAGIC BLOOD');
-expectText('saved best score', 'Best 2');
-tap(W / 2, H * 0.55 + 29);
 runFrames(2);
 const discs = () => {
   let n = 0;
@@ -208,7 +205,7 @@ runFrames(12);
 const per = (performance.now() - t1) / (12 * 60);
 expectText('game over after circles reach the bottom', 'Game over');
 console.log(`ok  average frame (wasm + fake canvas) ${per.toFixed(3)} ms`);
-expectText('best score on game over', `Best ${Math.max(2, score)}`);
+expectText('best score on game over (2 was saved on an earlier visit)', `Best ${Math.max(2, score)}`);
 tap(W / 2, H * 0.55 + 29);
 runFrames(0.2);
 tap(W - 36, 36);
@@ -236,5 +233,5 @@ for (let waited = 0; frames.length === 0 && !errorText; waited += 10) {
   await new Promise((r) => setTimeout(r, 10));
 }
 runFrames(0.1);
-expectText('game link opens Magic Blood', 'MAGIC BLOOD');
+expectText('game link starts Magic Blood', 'Debug');
 console.log('all headless checks passed');
