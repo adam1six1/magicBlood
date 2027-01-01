@@ -62,6 +62,22 @@ pub fn draw_enemies(mut out: [u8], mut pen: Pen, g: MagicBlood, f: Rect) {
 pub fn draw_field(mut out: [u8], mut pen: Pen, g: MagicBlood) {
     let f = field(g)
     draw_enemies(mut out, mut pen, g, f)
+    // Show Hitboxes (debug): each balloon green once it can be popped, red before, and each
+    // square's outline, which ends the run if it reaches the floor with a balloon attached.
+    if mb_on(g, SH_HITBOXES) {
+        let r = BALLOON_RADIUS * f.w
+        let side = SQUARE * f.w
+        for b in g.balloons {
+            let .Some(e) = find_enemy(g, b.enemy) else { continue }
+            let c = balloon_center(e, b)
+            let at = on_screen(f, c.x, c.y)
+            ring(mut out, mut pen, at.x, at.y, r + 3.0, 2.0, if poppable(g, b) { COLOR_HIT_OK } else { COLOR_HIT_NO })
+        }
+        for e in g.enemies {
+            let sq = on_screen(f, e.x, e.y)
+            box_outline(mut out, mut pen, Rect { x: sq.x - side * 0.5, y: sq.y - side * 0.5, w: side, h: side }, 0.0, 2.0, COLOR_HIT_PLAYER)
+        }
+    }
     let r = BALLOON_RADIUS * f.w
     for p in g.pops {
         let t = p.age / POP_SECONDS
@@ -84,7 +100,7 @@ pub fn draw_meter(mut out: [u8], mut pen: Pen, g: MagicBlood, f: Rect) {
     let bar = Rect { x: f.x, y: f.y + f.h + 12.0, w: f.w, h: 10.0 }
     box(mut out, mut pen, bar, 5.0, COLOR_BUTTON)
     if g.meter > 0 {
-        let share = g.meter.to_f32() / METER_MAX.to_f32()
+        let share = std.f32.min(g.meter.to_f32() / meter_max(g).to_f32(), 1.0)
         box(mut out, mut pen, Rect { w: std.f32.max(bar.w * share, bar.h), ..bar }, 5.0, COLOR_TEXT)
     }
 }
@@ -164,6 +180,29 @@ pub fn pause_label(b: u64) -> str {
     }
 }
 
+/// While playing: a note when Invincible is on, and the live stats when Show Stats is on.
+pub fn draw_debug_overlay(mut out: [u8], mut pen: Pen, a: App) {
+    let y: f32 = 70.0
+    if game_shared_on(a, SH_INVINCIBLE) {
+        text(mut out, mut pen, 20.0, y, 13.0, COLOR_HIT_NO, ALIGN_LEFT, "Invincible")
+        y += 18.0
+    }
+    if game_shared_on(a, SH_PAUSE_SPAWN) {
+        text(mut out, mut pen, 20.0, y, 13.0, COLOR_DIM, ALIGN_LEFT, "Spawning paused")
+        y += 18.0
+    }
+    if game_shared(a, SH_TIME_SCALE) != 1.0 {
+        text(mut out, mut pen, 20.0, y, 13.0, COLOR_DIM, ALIGN_LEFT, "Time x${trim_number(fixed(game_shared(a, SH_TIME_SCALE), 2))}")
+        y += 18.0
+    }
+    if game_shared_on(a, SH_STATS) {
+        for (label, value) in game_stats(a) {
+            text(mut out, mut pen, 20.0, y, 13.0, COLOR_DIM, ALIGN_LEFT, "${label}: ${value}")
+            y += 18.0
+        }
+    }
+}
+
 /// Writes the whole frame into `out` and returns how many bytes it used.
 pub fn render(mut out: [u8], a: App) -> u64 {
     let pen = Pen {}
@@ -190,6 +229,7 @@ pub fn render(mut out: [u8], a: App) -> u64 {
         draw_game(mut out, mut pen, a)
         draw_trail(mut out, mut pen, a)
         draw_score(mut out, mut pen, a)
+        draw_debug_overlay(mut out, mut pen, a)
         draw_pause_icon(mut out, mut pen, a)
         draw_debug_button(mut out, mut pen, a)
     } else if a.screen == SCREEN_PAUSED {

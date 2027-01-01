@@ -68,3 +68,6 @@ test "a circle-ish loop is nothing" {
     }
     assert read_stroke(pts) == GLYPH_NONE
 }
+
+/// The stroke read with the default thresholds.
+priv fn read_stroke(pts: [Pt]) -> u64 { read_stroke_with(pts, Recog {}) }

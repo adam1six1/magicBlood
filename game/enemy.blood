@@ -63,7 +63,7 @@ pub fn square_color(kind: u64) -> u64 {
 
 /// Seconds an enemy of `kind` takes from the ceiling to the floor (debug-menu values).
 pub fn fall_time(g: MagicBlood, kind: u64) -> f32 {
-    if kind == KIND_YELLOW { g.yellow_fall_time } else { g.grey_fall_time }
+    if kind == KIND_YELLOW { mbv(g, ROW_YELLOW_FALL) } else { mbv(g, ROW_GREY_FALL) }
 }
 
 /// Play-area units per second: an enemy covers the play area's height in its Fall Time, from
@@ -112,15 +112,16 @@ pub fn start_slide(mut g: MagicBlood, id: u64) {
     }
 }
 
-/// Moves every sliding balloon on by `dt` seconds.
+/// Moves every sliding balloon on by `dt` seconds, over the Slide Time.
 pub fn slide_balloons(mut g: MagicBlood, dt: f32) {
+    let span = mbv(g, ROW_SLIDE)
     let homes: Vec<Pt> = []
     for b in g.balloons { homes.push(balloon_home(g, b)) }
     let i: u64 = 0
     for b in mut g.balloons {
         let home = homes[i]
-        b.slide = std.f32.min(b.slide + dt, SLIDE_SECONDS)
-        let t = std.f32.smoothstep(0.0, 1.0, b.slide / SLIDE_SECONDS)
+        b.slide = std.f32.min(b.slide + dt, span)
+        let t = std.f32.smoothstep(0.0, 1.0, b.slide / span)
         b.ox = b.fx + (home.x - b.fx) * t
         b.oy = b.fy + (home.y - b.fy) * t
         i += 1
@@ -171,14 +172,23 @@ pub fn add_enemy(mut g: MagicBlood, kind: u64, x: f32, glyphs: [u64]) -> u64 {
     id
 }
 
+/// How many balloons a new enemy of `kind` gets (debug Balloons values), never more than the
+/// number of symbols, since an enemy never shows one twice.
+pub fn balloon_count(mut g: MagicBlood, kind: u64) -> u64 {
+    let symbols = all_glyphs().len()
+    if kind == KIND_YELLOW { return std.num.min(mbv(g, ROW_YELLOW_BALLOONS).to_u64(), symbols) }
+    let a = mbv(g, ROW_GREY_MIN).to_u64()
+    let b = mbv(g, ROW_GREY_MAX).to_u64()
+    let lo = std.num.min(a, b)
+    let hi = std.num.max(a, b)
+    let span = hi - lo + 1
+    std.num.min(std.num.min((next_unit(mut g) * span.to_f32()).to_u64(), span - 1) + lo, symbols)
+}
+
 pub fn spawn(mut g: MagicBlood) {
-    let yellow = next_unit(mut g) < YELLOW_CHANCE
+    let yellow = next_unit(mut g) < mbv(g, ROW_YELLOW_CHANCE) / 100.0
     let kind = if yellow { KIND_YELLOW } else { KIND_GREY }
-    let count = if yellow {
-        std.num.min(YELLOW_BALLOONS, all_glyphs().len())
-    } else {
-        std.num.min((next_unit(mut g) * GREY_MAX_BALLOONS.to_f32()).to_u64() + 1, GREY_MAX_BALLOONS)
-    }
+    let count = balloon_count(mut g, kind)
     let left = half_width(count) + 0.02
     let x = left + next_unit(mut g) * std.f32.max(1.0 - 2.0 * left, 0.0)
     let glyphs = distinct_glyphs(mut g, count)
@@ -234,11 +244,12 @@ pub fn pop_all(mut g: MagicBlood, glyph: u64) {
     }
     let touched: Vec<u64> = []
     let i: u64 = 0
+    let gap = mbv(g, ROW_STAGGER)
     for b in mut g.balloons {
         if hit[i] {
             b.dying = true
             b.chain = ranks[i]
-            b.timer = ranks[i].to_f32() * STAGGER_SECONDS
+            b.timer = ranks[i].to_f32() * gap
             if !touched.contains(b.enemy) { touched.push(b.enemy) }
         }
         i += 1
@@ -253,7 +264,7 @@ pub fn pop_all(mut g: MagicBlood, glyph: u64) {
         }
         if all_going { kills += 1 }
     }
-    fill_meter(mut g, meter_gain(kills))
+    fill_meter(mut g, meter_gain_of(g, kills))
 }
 
 /// Moves balloons and enemies on by `dt` seconds. Returns true when a square with a balloon
@@ -270,7 +281,7 @@ pub fn step_enemies(mut g: MagicBlood, dt: f32) -> bool {
                 g.pops.push(Pop { x: at.x, y: at.y, age: 0.0, color: glyph_color(b.glyph) })
             }
             g.pops_this_step += 1
-            g.pop_pitches.push(chain_pitch(b.chain))
+            g.pop_pitches.push(chain_pitch_step(b.chain, mbv(g, ROW_PITCH_STEP)))
         } else if b.dying {
             kept.push(Balloon { timer: b.timer - dt, ..b })
         } else {
@@ -283,11 +294,13 @@ pub fn step_enemies(mut g: MagicBlood, dt: f32) -> bool {
     slide_balloons(mut g, dt)
 
     let lost = false
+    let invincible = mb_on(g, SH_INVINCIBLE)
+    let wiped: Vec<u64> = []
     let alive: Vec<Enemy> = []
     let landed: Vec<Enemy> = []
     for e in g.enemies {
         if e.falling {
-            let vy = e.vy + GRAVITY * dt
+            let vy = e.vy + mbv(g, ROW_GRAVITY) * dt
             let next = Enemy { y: e.y + vy * dt, vy: vy, ..e }
             if next.y + SQUARE * 0.5 >= FIELD_RATIO {
                 landed.push(Enemy { y: FIELD_RATIO - SQUARE * 0.5, ..next })
@@ -303,11 +316,25 @@ pub fn step_enemies(mut g: MagicBlood, dt: f32) -> bool {
             alive.push(e)
         } else {
             let next = Enemy { y: e.y + fall_speed(g, e.kind) * dt, ..e }
-            if next.y + SQUARE * 0.5 >= FIELD_RATIO { lost = true }
+            if next.y + SQUARE * 0.5 >= FIELD_RATIO {
+                // Invincible (debug): it's taken away instead of ending the run.
+                if invincible {
+                    wiped.push(e.id)
+                    continue
+                }
+                lost = true
+            }
             alive.push(next)
         }
     }
     g.enemies = alive
+    if !wiped.is_empty() {
+        let left: Vec<Balloon> = []
+        for b in g.balloons {
+            if !wiped.contains(b.enemy) { left.push(b) }
+        }
+        g.balloons = left
+    }
     for e in landed {
         g.thuds_this_step += 1
         g.pops.push(Pop { x: e.x, y: e.y, age: 0.0, color: square_color(e.kind) })

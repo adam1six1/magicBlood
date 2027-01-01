@@ -175,12 +175,21 @@ if (!lines) throw new Error('no ceiling or floor lines drawn');
 
 // Debug: the button beside pause opens the menu with four typed fields.
 tap(276, 36);
-expectText('debug menu', 'Grey Fall Time');
-if (inputs.length !== 5 || inputs.some((i) => i.style.display !== 'block')) throw new Error(`expected 5 shown fields, got ${inputs.length}`);
-console.log(`ok  debug fields: ${inputs.map((i) => i.value).join(', ')}`);
-if (inputs[2].value !== '6') throw new Error(`saved Ramp Every did not load: ${inputs[2].value}`);
+expectText('debug menu', 'Tools');
+expectText('debug menu tools', 'Invincible');
+// Drag the list up to the Spawning and Falling values.
+fire('pointerdown', 100, 760);
+for (let k = 1; k <= 35; k++) fire('pointermove', 100, 760 - k * 20);
+fire('pointerup', 100, 60);
+runFrames(0.05);
+expectText('debug menu scrolled', 'Grey Fall Time');
+const field = (row) => inputs.find((i) => i.name === `field${row}`);
+const shownFields = inputs.filter((i) => i.style.display === 'block');
+console.log(`ok  debug fields in view: ${shownFields.map((i) => `${i.name}=${i.value}`).join(', ')}`);
+if (!field(2) || field(2).value !== '6') throw new Error(`saved Ramp Every did not load: ${field(2) && field(2).value}`);
 console.log('ok  debug values saved on an earlier visit came back');
-const fall = inputs[3]; // Grey Fall Time
+const fall = field(3); // Grey Fall Time
+if (!fall || fall.style.display !== 'block') throw new Error('Grey Fall Time field not shown after scrolling');
 document.activeElement = fall; fall.value = '12.5'; fall.blur();
 runFrames(0.05);
 if (fall.value !== '12.5') throw new Error(`typed Fall Time did not stick: ${fall.value}`);
@@ -192,11 +201,11 @@ runFrames(0.05);
 console.log('ok  typing a value applies it and bad text is ignored');
 if (!(storage.get('magicblood.debug') || '').includes('Grey Fall Time: 7.5')) throw new Error(`settings not saved: ${storage.get('magicblood.debug')}`);
 console.log('ok  debug values saved on the device');
-tap(W / 2, 478);
+tap(W / 2, 36);
 if (!clipboardText || !clipboardText.includes('Grey Fall Time: 7.5')) throw new Error(`Copy did not copy: ${clipboardText}`);
 console.log(`ok  Copy copied ${JSON.stringify(clipboardText)}`);
 expectText('copy feedback', 'Copied');
-tap(W / 2, 552);
+tap(68, 36);
 if (inputs.some((i) => i.style.display !== 'none')) throw new Error('debug fields still showing after Back');
 console.log('ok  Back closes the debug menu');
 

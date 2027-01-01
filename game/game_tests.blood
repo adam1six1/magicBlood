@@ -289,20 +289,28 @@ test "Refresh resets the debug values and reloads" {
     assert a.magic_blood.settings_dirty
 }
 
-test "the debug screen asks the page for five number fields" {
+test "the debug screen asks the page for a field per number row in view, none under the bar" {
     let a = quiet_app()
     press_button(mut a, BUTTON_DEBUG)
     a.clicks_pending = 0
-    let buf: [u8; 32768] = [0u8; 32768]
+    // Drag the list up to reach the Spawning values.
+    pointer_down(mut a, 1, Pt { x: 100.0, y: 700.0 })
+    for k in 1..31 { pointer_move(mut a, 1, Pt { x: 100.0, y: 700.0 - k.to_f32() * 20.0 }) }
+    pointer_up(mut a, 1, Pt { x: 100.0, y: 100.0 })
+    assert a.debug_scroll > 500.0
+    let buf: [u8; 65536] = [0u8; 65536]
     let n = render(mut buf, a)
     let fields: u64 = 0
     let i: u64 = 0
     while i + 4 <= n {
-        if buf[i].to_u64() == OP_FIELD { fields += 1 }
+        if buf[i].to_u64() == OP_FIELD {
+            fields += 1
+            assert word_at(buf, i, 3).to_f32() / 4.0 >= DEBUG_BAR
+        }
         i = i + 4 * words_of(buf, i, n)
     }
-    assert fields == 5
-    assert back_rect(a).y + back_rect(a).h <= 844.0
+    assert fields >= 2
+    assert back_rect(a).y + back_rect(a).h <= DEBUG_BAR
 }
 
 test "balloons draw after every square" {
@@ -577,8 +585,8 @@ test "debug values round-trip through the saved text" {
 
 test "the ramp multiplies the spawn interval every so often" {
     let g = MagicBlood.new(390.0, 844.0, 7)
-    g.ramp_multiplier = 0.5
-    g.ramp_every = 1.0
+    set_row(mut g, ROW_RAMP_MULTIPLIER, 0.5)
+    set_row(mut g, ROW_RAMP_EVERY, 1.0)
     start_run(mut g)
     assert g.current_interval == SPAWN_SECONDS
     for _ in 0..21 { step(mut g, 0.05) }
@@ -639,7 +647,9 @@ test "remaining balloons slide together and stay centered after a pop" {
 
 test "the defaults are Adam's tuned values, and Refresh goes back to them" {
     let g = MagicBlood.new(390.0, 844.0, 7)
-    assert settings_text(g) == "Spawn Interval: 1.5\nRamp Multiplier: 0.9\nRamp Every: 5\nGrey Fall Time: 7\nYellow Fall Time: 9\n"
+    let text = settings_text(g)
+    let want: [str; 5] = ["Spawn Interval: 1.5\n", "Ramp Multiplier: 0.9\n", "Ramp Every: 5\n", "Grey Fall Time: 7\n", "Yellow Fall Time: 9\n"]
+    for line in want { assert text.contains(line) }
     type_row(mut g, ROW_RAMP_EVERY, "30")
     reset_settings(mut g)
     assert row_text(g, ROW_RAMP_EVERY) == "5"
@@ -715,3 +725,125 @@ priv fn has_save(buf: [u8], n: u64, key: str, value: str) -> bool {
     }
     false
 }
+
+test "the debug menu scrolls no further than its end" {
+    let a = quiet_app()
+    press_button(mut a, BUTTON_DEBUG)
+    for _ in 0..5 {
+        pointer_down(mut a, 1, Pt { x: 100.0, y: 800.0 })
+        for k in 1..41 { pointer_move(mut a, 1, Pt { x: 100.0, y: 800.0 - k.to_f32() * 18.0 }) }
+        pointer_up(mut a, 1, Pt { x: 100.0, y: 80.0 })
+    }
+    assert a.debug_scroll == debug_scroll_max(a)
+    assert a.debug_scroll > 0.0
+    // A drag that ends on a button doesn't press it.
+    assert a.screen == SCREEN_DEBUG
+}
+
+test "debug tools: invincible, pause spawning, spawn now, clear and time scale" {
+    let a = quiet_app()
+    a.magic_blood.spawn_timer = 0.0
+    press_button(mut a, BUTTON_DEBUG)
+    let items = debug_items(a)
+    let find = loop (i: u64 = 0) {
+        if i >= items.len() { break 0 }
+        if items[i].label == "Pause Spawning" { break i }
+        continue(i + 1)
+    }
+    press_button(mut a, BUTTON_ITEM + find)
+    assert mb_on(a.magic_blood, SH_PAUSE_SPAWN)
+    assert a.magic_blood.settings_dirty
+    press_button(mut a, BUTTON_BACK)
+    tick_for(mut a, 1.0)
+    assert a.magic_blood.enemies.is_empty()
+    // Spawn a yellow enemy on demand, then clear it.
+    let spawn_yellow = loop (i: u64 = 0) {
+        if i >= items.len() { break 0 }
+        if items[i].label == "Spawn yellow enemy" { break i }
+        continue(i + 1)
+    }
+    press_item(mut a, spawn_yellow)
+    assert a.magic_blood.enemies.len() == 1 && a.magic_blood.enemies[0].kind == KIND_YELLOW
+    let clear = loop (i: u64 = 0) {
+        if i >= items.len() { break 0 }
+        if items[i].label == "Clear screen" { break i }
+        continue(i + 1)
+    }
+    press_item(mut a, clear)
+    assert a.magic_blood.enemies.is_empty() && a.magic_blood.balloons.is_empty()
+    // Invincible: an enemy reaching the floor with balloons is taken away, the run goes on.
+    set_row(mut a.magic_blood, ROW_SHARED + SH_INVINCIBLE, 1.0)
+    let glyphs: [u64; 1] = [GLYPH_V]
+    let _ = place(mut a.magic_blood, KIND_GREY, 0.5, FIELD_RATIO - SQUARE * 0.5 - 0.001, glyphs)
+    tick_for(mut a, 0.2)
+    assert a.screen == SCREEN_PLAY
+    assert a.magic_blood.enemies.is_empty() && a.magic_blood.balloons.is_empty()
+    // Time Scale 2 moves the run twice as fast.
+    set_row(mut a.magic_blood, ROW_SHARED + SH_TIME_SCALE, 2.0)
+    let before = a.magic_blood.alive_time
+    tick_for(mut a, 1.0)
+    assert std.f32.abs(a.magic_blood.alive_time - before - 2.0) < 0.01
+}
+
+test "Reset puts only the current game's values back" {
+    let a = quiet_app()
+    type_row(mut a.magic_blood, ROW_GRAVITY, "9")
+    arena_type_row(mut a.arena, AROW_TURN_RATE, "5")
+    press_button(mut a, BUTTON_DEBUG)
+    tap(mut a, center(reset_rect(a)))
+    assert mbv(a.magic_blood, ROW_GRAVITY) == GRAVITY
+    assert gav(a.arena, AROW_TURN_RATE) == 5.0
+}
+
+test "new tunables change the game" {
+    let g = quiet_run()
+    set_row(mut g, ROW_YELLOW_CHANCE, 100.0)
+    set_row(mut g, ROW_YELLOW_BALLOONS, 2.0)
+    for _ in 0..20 { spawn(mut g) }
+    for e in g.enemies { assert e.kind == KIND_YELLOW && e.balloons == 2 }
+    let h = quiet_run()
+    set_row(mut h, ROW_YELLOW_CHANCE, 0.0)
+    set_row(mut h, ROW_GREY_MIN, 2.0)
+    set_row(mut h, ROW_GREY_MAX, 2.0)
+    for _ in 0..20 { spawn(mut h) }
+    for e in h.enemies { assert e.kind == KIND_GREY && e.balloons == 2 }
+    set_row(mut h, ROW_METER_MAX, 7.0)
+    fill_meter(mut h, 100)
+    assert h.meter == 7
+    set_row(mut h, ROW_METER_POWER, 1.0)
+    assert meter_gain_of(h, 3) == 3
+    // The Drawing values change how strokes read: a 30 degree line is a horizontal line only
+    // once Line Tilt allows it.
+    let pts: Vec<Pt> = []
+    for k in 0..21 { pts.push(Pt { x: k.to_f32() * 10.0, y: k.to_f32() * 10.0 * 0.577 }) }
+    assert read_stroke(pts.view_of()) == GLYPH_NONE
+    assert read_stroke_with(pts.view_of(), Recog { tilt: 35.0 }) == GLYPH_HLINE
+}
+
+test "toggles read On/Off in saved text and load back" {
+    let g = MagicBlood.new(390.0, 844.0, 7)
+    set_row(mut g, ROW_SHARED + SH_HITBOXES, 1.0)
+    let text = settings_text(g)
+    assert text.contains("Show Hitboxes: On\n")
+    assert text.contains("Invincible: Off\n")
+    let h = MagicBlood.new(390.0, 844.0, 1)
+    load_settings(mut h, text)
+    assert mb_on(h, SH_HITBOXES)
+    assert !mb_on(h, SH_INVINCIBLE)
+}
+
+test "the stats overlay and hitboxes draw while playing" {
+    let a = quiet_app()
+    set_row(mut a.magic_blood, ROW_SHARED + SH_STATS, 1.0)
+    set_row(mut a.magic_blood, ROW_SHARED + SH_HITBOXES, 1.0)
+    let glyphs: [u64; 2] = [GLYPH_V, GLYPH_HLINE]
+    let _ = place(mut a.magic_blood, KIND_GREY, 0.5, 0.6, glyphs)
+    let buf: [u8; 65536] = [0u8; 65536]
+    assert render(mut buf, a) > 0
+    let stats = game_stats(a)
+    assert stats.len() == 6
+}
+
+/// How value `id` shows in the debug menu.
+priv fn row_text(g: MagicBlood, id: u64) -> str { tune_text(mb_tune(id), g.tune[id]) }
+

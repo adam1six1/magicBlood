@@ -1,0 +1,152 @@
+/// Debug values shared by every game: how one value is described (`Tune`), shown, typed and
+/// saved, plus the rows every game's debug menu has (stroke reading and the tools). Each game
+/// keeps its values in a `Vec<f32>` indexed by its own ids and lists them in `*_tune(id)`.
+namespace magicblood
+
+pub const TUNE_NUMBER: u64 = 0
+/// An on/off value, 1 or 0, shown as a button.
+pub const TUNE_TOGGLE: u64 = 1
+
+/// One debug value: its section and name in the menu, its unit, its limits and its default.
+/// `whole` values are rounded to whole numbers.
+pub struct Tune {
+    section: str
+    name: str
+    unit: str
+    lo: f32
+    hi: f32
+    def: f32
+    kind: u64 = TUNE_NUMBER
+    whole: bool = false
+}
+
+pub fn toggle_tune(section: str, name: str, unit: str) -> Tune {
+    Tune { section: section.clone(), name: name.clone(), unit: unit.clone(), lo: 0.0, hi: 1.0, def: 0.0, kind: TUNE_TOGGLE, whole: true }
+}
+
+/// `v` pulled inside `t`'s limits (and rounded, for whole values).
+pub fn tune_fix(t: Tune, v: f32) -> f32 {
+    let inside = std.f32.clamp(v, t.lo, t.hi)
+    if t.whole { std.f32.round(inside) } else { inside }
+}
+
+/// A value as the menu shows it: "On"/"Off" for a toggle, otherwise up to two decimals with no
+/// trailing zeros ("1.5", "10").
+pub fn tune_text(t: Tune, v: f32) -> str {
+    if t.kind == TUNE_TOGGLE { return if v > 0.5 { "On" } else { "Off" } }
+    trim_number(fixed(v, 2))
+}
+
+/// What the player typed (or a saved line said), read as a value for `t`. Text that isn't a
+/// number in range is refused: zero only where the row allows it, never a negative.
+pub fn tune_parse(t: Tune, typed: str) -> Option<f32> {
+    let clean = typed.trim().replace(",", ".")
+    if t.kind == TUNE_TOGGLE {
+        if clean == "On" || clean == "on" || clean == "ON" || clean == "1" { return .Some(1.0) }
+        if clean == "Off" || clean == "off" || clean == "OFF" || clean == "0" { return .Some(0.0) }
+        return .None
+    }
+    let v = std.num.parse_f64(clean) ?? -1.0
+    let ok = if t.lo <= 0.0 { v >= 0.0 } else { v > 0.0 }
+    if !ok || v > 1000000.0 { return .None }
+    .Some(tune_fix(t, v.to_f32()))
+}
+
+/// Every value as "Name: value" lines, in `order`. Copy puts this on the clipboard, and the page
+/// saves it on the device.
+pub fn tunes_text(specs: Vec<Tune>, values: [f32], order: [u64]) -> str {
+    let s = ""
+    for id in order {
+        s.push(specs[id].name)
+        s.push(": ")
+        s.push(tune_text(specs[id], values[id]))
+        s.push("\n")
+    }
+    s
+}
+
+/// Reads "Name: value" lines and returns (id, value) for each one it recognizes.
+pub fn tunes_read(specs: Vec<Tune>, text: str) -> Vec<(u64, f32)> {
+    let found: Vec<(u64, f32)> = []
+    for line in text.lines() {
+        let colon = line.find(":") ?? std.u64.MAX
+        if colon == std.u64.MAX { continue }
+        let name = line[0..colon].trim()
+        let value = line[(colon + 1)..line.len()].clone()
+        for id in 0..specs.len() {
+            if specs[id].name == name {
+                if tune_parse(specs[id], value) is .Some(v) { found.push((id, v)) }
+            }
+        }
+    }
+    found
+}
+
+pub fn tune_defaults(specs: Vec<Tune>) -> Vec<f32> {
+    let values: Vec<f32> = []
+    for t in specs { values.push(t.def) }
+    values
+}
+
+// ── Rows every game has ───────────────────────────────────────────────────────────────────────
+
+/// The shared rows, in this order, sit at the end of each game's ids (see `SHARED_COUNT`).
+pub const SH_TILT: u64 = 0
+pub const SH_MIN_STROKE: u64 = 1
+pub const SH_STRAIGHT: u64 = 2
+pub const SH_DEPTH: u64 = 3
+pub const SH_BEND: u64 = 4
+pub const SH_TIME_SCALE: u64 = 5
+pub const SH_INVINCIBLE: u64 = 6
+pub const SH_PAUSE_SPAWN: u64 = 7
+pub const SH_HITBOXES: u64 = 8
+pub const SH_STATS: u64 = 9
+pub const SHARED_COUNT: u64 = 10
+
+pub fn shared_tune(k: u64) -> Tune {
+    if k == SH_TILT {
+        Tune { section: "Drawing", name: "Line Tilt", unit: "degrees a line may lean", lo: 1.0, hi: 44.0, def: LINE_TILT_DEGREES }
+    } else if k == SH_MIN_STROKE {
+        Tune { section: "Drawing", name: "Min Stroke", unit: "pixels; shorter strokes are ignored", lo: 5.0, hi: 400.0, def: MIN_STROKE }
+    } else if k == SH_STRAIGHT {
+        Tune { section: "Drawing", name: "Line Wobble", unit: "% of its length a line may bend", lo: 1.0, hi: 50.0, def: 12.0 }
+    } else if k == SH_DEPTH {
+        Tune { section: "Drawing", name: "V Corner Depth", unit: "% each arm must rise from the corner", lo: 5.0, hi: 95.0, def: 45.0 }
+    } else if k == SH_BEND {
+        Tune { section: "Drawing", name: "V Arm Wobble", unit: "% of an arm it may bend", lo: 1.0, hi: 60.0, def: 22.0 }
+    } else if k == SH_TIME_SCALE {
+        Tune { section: "Tools", name: "Time Scale", unit: "times normal speed", lo: 0.1, hi: 4.0, def: 1.0 }
+    } else if k == SH_INVINCIBLE {
+        toggle_tune("Tools", "Invincible", "nothing ends the run")
+    } else if k == SH_PAUSE_SPAWN {
+        toggle_tune("Tools", "Pause Spawning", "no new enemies")
+    } else if k == SH_HITBOXES {
+        toggle_tune("Tools", "Show Hitboxes", "green can be popped, red can't")
+    } else {
+        toggle_tune("Tools", "Show Stats", "FPS and live numbers while playing")
+    }
+}
+
+/// How strokes are read, from a game's Drawing values.
+@derive(Copy)
+pub struct Recog {
+    tilt: f32 = LINE_TILT_DEGREES
+    min_stroke: f32 = MIN_STROKE
+    /// How far a line may bend, as a share of its length.
+    straight: f32 = 0.12
+    /// How far each arm of a V must rise from the corner, as a share of the arm.
+    depth: f32 = 0.45
+    /// How far an arm of a V may bend, as a share of the arm.
+    bend: f32 = 0.22
+}
+
+/// The Drawing values starting at id `first` in `values`.
+pub fn recog_from(values: [f32], first: u64) -> Recog {
+    Recog {
+        tilt: values[first + SH_TILT],
+        min_stroke: values[first + SH_MIN_STROKE],
+        straight: values[first + SH_STRAIGHT] / 100.0,
+        depth: values[first + SH_DEPTH] / 100.0,
+        bend: values[first + SH_BEND] / 100.0,
+    }
+}

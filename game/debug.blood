@@ -1,126 +1,131 @@
 /// Magic Blood's debug values (the rows, their limits, saving and loading them as text), then the
-/// debug menu's screen, which the shell shares with every game: values typed into number fields,
-/// applied right away, opened from the Debug button beside the pause button.
+/// debug menu's screen, which the shell shares with every game: a scrolling list of sections with
+/// typed number fields, on/off buttons, actions and live stats, under a fixed Back / Copy / Reset
+/// bar. It opens from the Debug button beside the pause button.
 namespace magicblood
 
-pub const DEBUG_ROWS: u64 = 5
+// Magic Blood's value ids. The first five keep the ids (and names) they have always had, so
+// values saved before still load.
 pub const ROW_SPAWN_INTERVAL: u64 = 0
 pub const ROW_RAMP_MULTIPLIER: u64 = 1
 pub const ROW_RAMP_EVERY: u64 = 2
 pub const ROW_GREY_FALL: u64 = 3
 pub const ROW_YELLOW_FALL: u64 = 4
+pub const ROW_MIN_INTERVAL: u64 = 5
+pub const ROW_YELLOW_CHANCE: u64 = 6
+pub const ROW_GREY_MIN: u64 = 7
+pub const ROW_GREY_MAX: u64 = 8
+pub const ROW_YELLOW_BALLOONS: u64 = 9
+pub const ROW_GRAVITY: u64 = 10
+pub const ROW_STAGGER: u64 = 11
+pub const ROW_PITCH_STEP: u64 = 12
+pub const ROW_SLIDE: u64 = 13
+pub const ROW_METER_MAX: u64 = 14
+pub const ROW_METER_POWER: u64 = 15
+/// The shared rows (`shared_tune`) start here.
+pub const ROW_SHARED: u64 = 16
+pub const DEBUG_ROWS: u64 = 26
 
-/// Ramp steps never bring the spawn interval below this many seconds.
+/// Ramp steps never bring the spawn interval below this many seconds (the Min Interval default).
 pub const MIN_INTERVAL: f32 = 0.1
 
-pub fn row_name(row: u64) -> str {
-    if row == ROW_SPAWN_INTERVAL {
-        "Spawn Interval"
-    } else if row == ROW_RAMP_MULTIPLIER {
-        "Ramp Multiplier"
-    } else if row == ROW_RAMP_EVERY {
-        "Ramp Every"
-    } else if row == ROW_GREY_FALL {
-        "Grey Fall Time"
+pub fn mb_tune(id: u64) -> Tune {
+    if id == ROW_SPAWN_INTERVAL {
+        Tune { section: "Spawning", name: "Spawn Interval", unit: "seconds between enemies", lo: 0.1, hi: 10.0, def: SPAWN_SECONDS }
+    } else if id == ROW_RAMP_MULTIPLIER {
+        Tune { section: "Spawning", name: "Ramp Multiplier", unit: "times, each step", lo: 0.1, hi: 2.0, def: RAMP_MULTIPLIER }
+    } else if id == ROW_RAMP_EVERY {
+        Tune { section: "Spawning", name: "Ramp Every", unit: "seconds", lo: 0.5, hi: 600.0, def: RAMP_SECONDS }
+    } else if id == ROW_MIN_INTERVAL {
+        Tune { section: "Spawning", name: "Min Interval", unit: "seconds; the ramp stops here", lo: 0.02, hi: 10.0, def: MIN_INTERVAL }
+    } else if id == ROW_YELLOW_CHANCE {
+        Tune { section: "Spawning", name: "Yellow Chance", unit: "% of enemies", lo: 0.0, hi: 100.0, def: YELLOW_CHANCE * 100.0 }
+    } else if id == ROW_GREY_MIN {
+        Tune { section: "Balloons", name: "Grey Min Balloons", unit: "balloons", lo: 1.0, hi: 4.0, def: 1.0, whole: true }
+    } else if id == ROW_GREY_MAX {
+        Tune { section: "Balloons", name: "Grey Max Balloons", unit: "balloons", lo: 1.0, hi: 4.0, def: GREY_MAX_BALLOONS.to_f32(), whole: true }
+    } else if id == ROW_YELLOW_BALLOONS {
+        Tune { section: "Balloons", name: "Yellow Balloons", unit: "balloons, at most one per symbol", lo: 1.0, hi: 10.0, def: YELLOW_BALLOONS.to_f32(), whole: true }
+    } else if id == ROW_GREY_FALL {
+        Tune { section: "Falling", name: "Grey Fall Time", unit: "seconds", lo: 0.5, hi: 60.0, def: GREY_FALL_SECONDS }
+    } else if id == ROW_YELLOW_FALL {
+        Tune { section: "Falling", name: "Yellow Fall Time", unit: "seconds", lo: 0.5, hi: 60.0, def: YELLOW_FALL_SECONDS }
+    } else if id == ROW_GRAVITY {
+        Tune { section: "Falling", name: "Gravity", unit: "how fast dead enemies drop", lo: 0.1, hi: 50.0, def: GRAVITY }
+    } else if id == ROW_STAGGER {
+        Tune { section: "Popping", name: "Stagger", unit: "seconds between chained pops", lo: 0.0, hi: 2.0, def: STAGGER_SECONDS }
+    } else if id == ROW_PITCH_STEP {
+        Tune { section: "Popping", name: "Pitch Step", unit: "semitones higher each pop", lo: 0.0, hi: 12.0, def: CHAIN_PITCH_SEMITONES }
+    } else if id == ROW_SLIDE {
+        Tune { section: "Popping", name: "Slide Time", unit: "seconds balloons take to close gaps", lo: 0.01, hi: 2.0, def: SLIDE_SECONDS }
+    } else if id == ROW_METER_MAX {
+        Tune { section: "Meter", name: "Meter Max", unit: "full value", lo: 1.0, hi: 1000.0, def: METER_MAX.to_f32(), whole: true }
+    } else if id == ROW_METER_POWER {
+        Tune { section: "Meter", name: "Meter Power", unit: "kills per stroke raised to this", lo: 0.0, hi: 4.0, def: 2.0 }
     } else {
-        "Yellow Fall Time"
+        shared_tune(id - ROW_SHARED)
     }
 }
 
-/// A row's limits and its unit. Typed values outside the limits are pulled inside them.
-pub struct RowSpec { lo: f32, hi: f32, unit: str }
-
-pub fn row_spec(row: u64) -> RowSpec {
-    if row == ROW_SPAWN_INTERVAL {
-        RowSpec { lo: 0.1, hi: 10.0, unit: "seconds" }
-    } else if row == ROW_RAMP_MULTIPLIER {
-        RowSpec { lo: 0.1, hi: 2.0, unit: "times, each step" }
-    } else if row == ROW_RAMP_EVERY {
-        RowSpec { lo: 0.5, hi: 600.0, unit: "seconds" }
-    } else {
-        RowSpec { lo: 0.5, hi: 60.0, unit: "seconds" }
-    }
+pub fn mb_tunes() -> Vec<Tune> {
+    let all: Vec<Tune> = []
+    for id in 0..DEBUG_ROWS { all.push(mb_tune(id)) }
+    all
 }
 
-pub fn row_value(g: MagicBlood, row: u64) -> f32 {
-    if row == ROW_SPAWN_INTERVAL {
-        g.spawn_interval
-    } else if row == ROW_RAMP_MULTIPLIER {
-        g.ramp_multiplier
-    } else if row == ROW_RAMP_EVERY {
-        g.ramp_every
-    } else if row == ROW_GREY_FALL {
-        g.grey_fall_time
-    } else {
-        g.yellow_fall_time
-    }
+/// The order Magic Blood's values appear in the menu and in the saved text.
+pub fn mb_order() -> Vec<u64> {
+    [
+        ROW_SHARED + SH_TIME_SCALE, ROW_SHARED + SH_INVINCIBLE, ROW_SHARED + SH_PAUSE_SPAWN,
+        ROW_SHARED + SH_HITBOXES, ROW_SHARED + SH_STATS,
+        ROW_SPAWN_INTERVAL, ROW_RAMP_MULTIPLIER, ROW_RAMP_EVERY, ROW_MIN_INTERVAL, ROW_YELLOW_CHANCE,
+        ROW_GREY_MIN, ROW_GREY_MAX, ROW_YELLOW_BALLOONS,
+        ROW_GREY_FALL, ROW_YELLOW_FALL, ROW_GRAVITY,
+        ROW_STAGGER, ROW_PITCH_STEP, ROW_SLIDE,
+        ROW_METER_MAX, ROW_METER_POWER,
+        ROW_SHARED + SH_TILT, ROW_SHARED + SH_MIN_STROKE, ROW_SHARED + SH_STRAIGHT,
+        ROW_SHARED + SH_DEPTH, ROW_SHARED + SH_BEND,
+    ]
 }
 
-/// Sets `row` to `v`, pulled inside its limits, and applies it right away.
-pub fn set_row(mut g: MagicBlood, row: u64, v: f32) {
-    let spec = row_spec(row)
-    let next = std.f32.clamp(v, spec.lo, spec.hi)
-    if row == ROW_SPAWN_INTERVAL {
-        g.spawn_interval = next
+/// Magic Blood's value `id`.
+pub fn mbv(g: MagicBlood, id: u64) -> f32 { g.tune[id] }
+
+pub fn mb_on(g: MagicBlood, shared: u64) -> bool { g.tune[ROW_SHARED + shared] > 0.5 }
+
+/// Sets value `id` to `v`, pulled inside its limits, and applies it right away.
+pub fn set_row(mut g: MagicBlood, id: u64, v: f32) {
+    if id >= DEBUG_ROWS { return }
+    let next = tune_fix(mb_tune(id), v)
+    g.tune[id] = next
+    if id == ROW_SPAWN_INTERVAL {
         g.current_interval = next
         g.spawn_timer = std.f32.min(g.spawn_timer, next)
-    } else if row == ROW_RAMP_MULTIPLIER {
-        g.ramp_multiplier = next
-    } else if row == ROW_RAMP_EVERY {
-        g.ramp_every = next
-    } else if row == ROW_GREY_FALL {
-        g.grey_fall_time = next
-    } else {
-        g.yellow_fall_time = next
     }
     g.settings_dirty = true
 }
 
 /// Every debug value back to its default.
 pub fn reset_settings(mut g: MagicBlood) {
-    g.spawn_interval = SPAWN_SECONDS
+    g.tune = tune_defaults(mb_tunes())
     g.current_interval = SPAWN_SECONDS
-    g.ramp_multiplier = RAMP_MULTIPLIER
-    g.ramp_every = RAMP_SECONDS
-    g.grey_fall_time = GREY_FALL_SECONDS
-    g.yellow_fall_time = YELLOW_FALL_SECONDS
     g.settings_dirty = true
 }
 
-/// All debug values as text, one "Name: value" line each. Copy puts this on the clipboard, and
-/// the page saves it on the device.
+/// All debug values as "Name: value" lines, in menu order.
 pub fn settings_text(g: MagicBlood) -> str {
-    let s = ""
-    for row in 0..DEBUG_ROWS {
-        s.push(row_name(row))
-        s.push(": ")
-        s.push(row_text(g, row))
-        s.push("\n")
-    }
-    s
+    tunes_text(mb_tunes(), g.tune.view_of(), mb_order().view_of())
 }
 
-/// Reads text in the `settings_text` form and applies every line it recognizes. Anything else
-/// is ignored.
+/// Reads text in the `settings_text` form and applies every line it recognizes.
 pub fn load_settings(mut g: MagicBlood, text: str) {
-    for line in text.lines() {
-        let colon = line.find(":") ?? std.u64.MAX
-        if colon == std.u64.MAX { continue }
-        let name = line[0..colon].trim()
-        let value = line[(colon + 1)..line.len()].clone()
-        for row in 0..DEBUG_ROWS {
-            if row_name(row) == name { type_row(mut g, row, value) }
-        }
-    }
+    for (id, v) in tunes_read(mb_tunes(), text) { set_row(mut g, id, v) }
 }
 
-/// Applies a value the player typed into `row`'s field. Text that isn't a positive number is
-/// ignored and the old value stays.
-pub fn type_row(mut g: MagicBlood, row: u64, typed: str) {
-    if row >= DEBUG_ROWS { return }
-    let v = std.num.parse_f64(typed.trim().replace(",", ".")) ?? -1.0
-    if !(v > 0.0) || v > 1000000.0 { return }
-    set_row(mut g, row, v.to_f32())
+/// Applies a value the player typed into `id`'s field. Bad text is ignored and the old value stays.
+pub fn type_row(mut g: MagicBlood, id: u64, typed: str) {
+    if id >= DEBUG_ROWS { return }
+    if tune_parse(mb_tune(id), typed) is .Some(v) { set_row(mut g, id, v) }
 }
 
 pub fn pow10(places: u64) -> f32 {
@@ -144,11 +149,6 @@ pub fn fixed(x: f32, places: u64) -> str {
     s
 }
 
-/// A row's value as the field shows it: up to two decimals, no trailing zeros ("1.5", "10").
-pub fn row_text(g: MagicBlood, row: u64) -> str {
-    trim_number(fixed(row_value(g, row), 2))
-}
-
 /// Drops trailing zeros and a trailing dot from a number's text ("1.50" to "1.5", "10.00" to "10").
 pub fn trim_number(s: str) -> str {
     let owned = s.clone()
@@ -163,7 +163,45 @@ pub fn trim_number(s: str) -> str {
     }
 }
 
-// ── Layout ────────────────────────────────────────────────────────────────────────────────────
+// ── The menu ──────────────────────────────────────────────────────────────────────────────────
+
+pub const ITEM_SECTION: u64 = 0
+pub const ITEM_NUMBER: u64 = 1
+pub const ITEM_TOGGLE: u64 = 2
+pub const ITEM_ACTION: u64 = 3
+pub const ITEM_STAT: u64 = 4
+
+/// One line of the debug menu. `id` is the value's id (number and toggle rows) or the action's
+/// id; `detail` is the unit or the stat's value; `text` is what the field or button shows.
+pub struct DebugItem { kind: u64, id: u64 = 0, label: str, detail: str = "", text: str = "", on: bool = false }
+
+/// The rows of a game's values in `order`, each section headed by its name.
+pub fn tune_items(specs: Vec<Tune>, values: [f32], order: [u64]) -> Vec<DebugItem> {
+    let items: Vec<DebugItem> = []
+    let last = ""
+    for id in order {
+        let t = specs[id]
+        if t.section != last {
+            items.push(DebugItem { kind: ITEM_SECTION, label: t.section.clone() })
+            last = t.section.clone()
+        }
+        let kind = if t.kind == TUNE_TOGGLE { ITEM_TOGGLE } else { ITEM_NUMBER }
+        items.push(DebugItem { kind: kind, id: id, label: t.name.clone(), detail: t.unit.clone(), text: tune_text(t, values[id]), on: values[id] > 0.5 })
+    }
+    items
+}
+
+pub fn item_height(kind: u64) -> f32 {
+    if kind == ITEM_SECTION {
+        48.0
+    } else if kind == ITEM_STAT {
+        32.0
+    } else if kind == ITEM_ACTION {
+        62.0
+    } else {
+        60.0
+    }
+}
 
 /// The in-game Debug button, beside the pause button.
 pub fn debug_button_rect(a: App) -> Rect {
@@ -171,42 +209,112 @@ pub fn debug_button_rect(a: App) -> Rect {
     Rect { x: p.x - 92.0, y: p.y + 8.0, w: 84.0, h: 40.0 }
 }
 
-pub fn debug_rows_top(a: App) -> f32 { std.f32.max(a.h * 0.12, 84.0) }
+/// The fixed bar at the top: Back, Copy and Reset.
+pub const DEBUG_BAR: f32 = 72.0
 
-pub fn debug_row_top(a: App, row: u64) -> f32 {
-    debug_rows_top(a) + row.to_f32() * 68.0
+priv fn bar_rect(a: App, i: u64) -> Rect {
+    let gap: f32 = 10.0
+    let w = (a.w - 4.0 * gap) / 3.0
+    Rect { x: gap + i.to_f32() * (w + gap), y: 12.0, w: w, h: 48.0 }
 }
 
-/// Where `row`'s number field sits. The page puts a real text field there.
-pub fn field_rect(a: App, row: u64) -> Rect {
-    Rect { x: a.w - 20.0 - 110.0, y: debug_row_top(a, row) + 4.0, w: 110.0, h: 48.0 }
+pub fn back_rect(a: App) -> Rect { bar_rect(a, 0) }
+pub fn copy_rect(a: App) -> Rect { bar_rect(a, 1) }
+pub fn reset_rect(a: App) -> Rect { bar_rect(a, 2) }
+
+/// Each row's top on screen, after scrolling, and the list's full height.
+pub fn debug_layout(a: App, items: [DebugItem]) -> (Vec<f32>, f32) {
+    let tops: Vec<f32> = []
+    let y = DEBUG_BAR + 8.0 - a.debug_scroll
+    for it in items {
+        tops.push(y)
+        y += item_height(it.kind)
+    }
+    (tops, y + a.debug_scroll - DEBUG_BAR + 24.0)
 }
 
-pub fn copy_rect(a: App) -> Rect {
-    button_rect(a, debug_row_top(a, debug_rows(a)) + 8.0, 0)
+/// How far the list can scroll.
+pub fn debug_scroll_max(a: App) -> f32 {
+    let items = debug_items(a)
+    let (_, total) = debug_layout(a, items.view_of())
+    std.f32.max(total - (a.h - DEBUG_BAR), 0.0)
 }
 
-pub fn back_rect(a: App) -> Rect {
-    button_rect(a, debug_row_top(a, debug_rows(a)) + 8.0, 1)
+/// Whether a row is fully inside the list's window (under the bar, above the bottom).
+pub fn row_in_view(a: App, top: f32, kind: u64) -> bool {
+    top >= DEBUG_BAR && top + item_height(kind) <= a.h
+}
+
+/// Where a number row's field sits. The page puts a real text field there.
+pub fn field_rect_at(a: App, top: f32) -> Rect {
+    Rect { x: a.w - 16.0 - 104.0, y: top + 6.0, w: 104.0, h: 46.0 }
+}
+
+/// A toggle row's On/Off button.
+pub fn toggle_rect_at(a: App, top: f32) -> Rect {
+    Rect { x: a.w - 16.0 - 96.0, y: top + 8.0, w: 96.0, h: 44.0 }
+}
+
+/// An action row's button, the row's full width.
+pub fn action_rect_at(a: App, top: f32) -> Rect {
+    Rect { x: 16.0, y: top + 4.0, w: a.w - 32.0, h: 52.0 }
 }
 
 pub fn debug_button_at(a: App, p: Pt) -> u64 {
-    if copy_rect(a).contains(p) { return BUTTON_COPY }
     if back_rect(a).contains(p) { return BUTTON_BACK }
+    if copy_rect(a).contains(p) { return BUTTON_COPY }
+    if reset_rect(a).contains(p) { return BUTTON_RESET }
+    if p.y < DEBUG_BAR { return BUTTON_NONE }
+    let items = debug_items(a)
+    let (tops, _) = debug_layout(a, items.view_of())
+    for i in 0..items.len() {
+        let it = items[i]
+        if it.kind == ITEM_TOGGLE && toggle_rect_at(a, tops[i]).contains(p) { return BUTTON_ITEM + i }
+        if it.kind == ITEM_ACTION && action_rect_at(a, tops[i]).contains(p) { return BUTTON_ITEM + i }
+    }
     BUTTON_NONE
 }
 
 pub fn draw_debug(mut out: [u8], mut pen: Pen, a: App) {
-    let mid = a.w * 0.5
-    text(mut out, mut pen, mid, debug_rows_top(a) - 44.0, 30.0, COLOR_TEXT, ALIGN_CENTER, "Debug")
-    for row in 0..debug_rows(a) {
-        let top = debug_row_top(a, row)
-        text(mut out, mut pen, 20.0, top + 18.0, 18.0, COLOR_TEXT, ALIGN_LEFT, debug_row_name(a, row))
-        text(mut out, mut pen, 20.0, top + 40.0, 14.0, COLOR_DIM, ALIGN_LEFT, debug_row_unit(a, row))
-        number_field(mut out, mut pen, row, field_rect(a, row), debug_row_text(a, row))
+    let items = debug_items(a)
+    let (tops, _) = debug_layout(a, items.view_of())
+    for i in 0..items.len() {
+        let it = items[i]
+        let top = tops[i]
+        let h = item_height(it.kind)
+        if top + h < DEBUG_BAR || top > a.h { continue }
+        if it.kind == ITEM_SECTION {
+            text(mut out, mut pen, 16.0, top + 30.0, 15.0, COLOR_DIM, ALIGN_LEFT, it.label)
+            let rule: [Pt; 2] = [Pt { x: 16.0, y: top + 44.0 }, Pt { x: a.w - 16.0, y: top + 44.0 }]
+            polyline(mut out, mut pen, rule, 1.0, COLOR_BUTTON_EDGE)
+        } else if it.kind == ITEM_NUMBER {
+            text(mut out, mut pen, 16.0, top + 20.0, 17.0, COLOR_TEXT, ALIGN_LEFT, it.label)
+            text(mut out, mut pen, 16.0, top + 42.0, 12.0, COLOR_DIM, ALIGN_LEFT, it.detail)
+            // A field only while its whole row shows, so it never covers the bar.
+            if row_in_view(a, top, it.kind) {
+                number_field(mut out, mut pen, it.id, field_rect_at(a, top), it.text)
+            }
+        } else if it.kind == ITEM_TOGGLE {
+            text(mut out, mut pen, 16.0, top + 20.0, 17.0, COLOR_TEXT, ALIGN_LEFT, it.label)
+            text(mut out, mut pen, 16.0, top + 42.0, 12.0, COLOR_DIM, ALIGN_LEFT, it.detail)
+            let b = toggle_rect_at(a, top)
+            box(mut out, mut pen, b, 12.0, if it.on { COLOR_TOGGLE_ON } else { COLOR_BUTTON })
+            box_outline(mut out, mut pen, b, 12.0, 2.0, COLOR_BUTTON_EDGE)
+            text(mut out, mut pen, b.x + b.w * 0.5, b.y + b.h * 0.5, 18.0, COLOR_TEXT, ALIGN_CENTER, it.text)
+        } else if it.kind == ITEM_ACTION {
+            draw_button(mut out, mut pen, action_rect_at(a, top), it.label)
+        } else {
+            text(mut out, mut pen, 16.0, top + 16.0, 16.0, COLOR_DIM, ALIGN_LEFT, it.label)
+            text(mut out, mut pen, a.w - 16.0, top + 16.0, 16.0, COLOR_TEXT, ALIGN_RIGHT, it.detail)
+        }
     }
-    draw_button(mut out, mut pen, copy_rect(a), if a.copied_timer > 0.0 { "Copied" } else { "Copy" })
+    // The bar covers anything scrolled up under it.
+    box(mut out, mut pen, Rect { x: 0.0, y: 0.0, w: a.w, h: DEBUG_BAR }, 0.0, COLOR_BG)
+    let under: [Pt; 2] = [Pt { x: 0.0, y: DEBUG_BAR }, Pt { x: a.w, y: DEBUG_BAR }]
+    polyline(mut out, mut pen, under, 1.0, COLOR_BUTTON_EDGE)
     draw_button(mut out, mut pen, back_rect(a), "Back")
+    draw_button(mut out, mut pen, copy_rect(a), if a.copied_timer > 0.0 { "Copied" } else { "Copy" })
+    draw_button(mut out, mut pen, reset_rect(a), "Reset")
 }
 
 pub fn draw_debug_button(mut out: [u8], mut pen: Pen, a: App) {

@@ -181,6 +181,7 @@ function placeFields(e, game) {
       input.enterKeyHint = 'done';
       input.autocomplete = 'off';
       input.className = 'field';
+      input.name = `field${row}`;
       const send = () => {
         const bytes = new TextEncoder().encode(input.value);
         const ptr = e.blood_alloc(Math.max(bytes.length, 1), 1) >>> 0;

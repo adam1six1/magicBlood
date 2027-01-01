@@ -65,20 +65,22 @@ pub fn farthest(pts: [Pt], from: u64, to: u64) -> (u64, f32) {
 /// - **V:** two fairly straight arms meeting at one corner, the corner below both ends and the
 ///   ends on opposite sides of it. Either drawing direction works.
 /// - **Upside-down V (^):** the same, but the corner above both ends.
-pub fn read_stroke(pts: [Pt]) -> u64 {
+///
+/// The thresholds come from `r`, a game's Drawing debug values (`Recog {}` is the defaults).
+pub fn read_stroke_with(pts: [Pt], r: Recog) -> u64 {
     let n = pts.len()
     if n < 2 { return GLYPH_NONE }
     let total = path_len(pts)
-    if total < MIN_STROKE { return GLYPH_NONE }
+    if total < r.min_stroke { return GLYPH_NONE }
     let first = pts[0]
     let last = pts[n - 1]
     let chord = dist(first, last)
     let (k, far) = farthest(pts, 0, n - 1)
 
-    if far <= 0.12 * total && chord >= 0.75 * total {
+    if far <= r.straight * total && chord >= 0.75 * total {
         let tilt = std.f32.atan2(std.f32.abs(last.y - first.y), std.f32.abs(last.x - first.x)) * 180.0 / std.f32.PI
-        if tilt <= LINE_TILT_DEGREES { return GLYPH_HLINE }
-        if tilt >= 90.0 - LINE_TILT_DEGREES { return GLYPH_VLINE }
+        if tilt <= r.tilt { return GLYPH_HLINE }
+        if tilt >= 90.0 - r.tilt { return GLYPH_VLINE }
         return GLYPH_NONE
     }
 
@@ -87,14 +89,14 @@ pub fn read_stroke(pts: [Pt]) -> u64 {
     let arm_b = dist(corner, last)
     if arm_a < 0.2 * total || arm_b < 0.2 * total { return GLYPH_NONE }
     // Both arms rise from the corner (V) or both fall from it (^).
-    let dip = corner.y - first.y >= 0.45 * arm_a && corner.y - last.y >= 0.45 * arm_b
-    let peak = first.y - corner.y >= 0.45 * arm_a && last.y - corner.y >= 0.45 * arm_b
+    let dip = corner.y - first.y >= r.depth * arm_a && corner.y - last.y >= r.depth * arm_b
+    let peak = first.y - corner.y >= r.depth * arm_a && last.y - corner.y >= r.depth * arm_b
     if !dip && !peak { return GLYPH_NONE }
     // The ends sit on opposite sides of the corner.
     if (first.x - corner.x) * (last.x - corner.x) >= 0.0 { return GLYPH_NONE }
     // Each arm is roughly straight.
     let (_, bend_a) = farthest(pts, 0, k)
     let (_, bend_b) = farthest(pts, k, n - 1)
-    if bend_a > 0.22 * arm_a || bend_b > 0.22 * arm_b { return GLYPH_NONE }
+    if bend_a > r.bend * arm_a || bend_b > r.bend * arm_b { return GLYPH_NONE }
     if dip { GLYPH_V } else { GLYPH_CARET }
 }

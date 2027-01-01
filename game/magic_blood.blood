@@ -58,7 +58,7 @@ pub struct MagicBlood {
     best_dirty: bool = false
     /// The run ended: a square reached the floor with a balloon attached.
     over: bool = false
-    /// The meter under the floor, 0 to `METER_MAX` (see `meter_gain`); nothing spends it yet.
+    /// The meter under the floor, 0 to Meter Max (see `meter_gain_of`); nothing spends it yet.
     meter: u64 = 0
     /// Pops in the latest step, for the sound, and the pitch of each (1.0 = normal).
     pops_this_step: u64 = 0
@@ -67,21 +67,19 @@ pub struct MagicBlood {
     thuds_this_step: u64 = 0
     spawn_timer: f32 = 0.0
     rng: u64 = 0x9e3779b97f4a7c15
-    /// Debug-menu tuning (see `debug.blood`); the page saves it on the device.
-    spawn_interval: f32 = SPAWN_SECONDS
-    ramp_multiplier: f32 = RAMP_MULTIPLIER
-    ramp_every: f32 = RAMP_SECONDS
-    grey_fall_time: f32 = GREY_FALL_SECONDS
-    yellow_fall_time: f32 = YELLOW_FALL_SECONDS
+    /// Debug-menu values by id (see `mb_tune` in `debug.blood`); the page saves them on the device.
+    tune: Vec<f32> = []
     /// The debug values changed; the next frame asks the page to save them.
     settings_dirty: bool = false
     /// The spawn interval in force during this run, after ramp steps.
     current_interval: f32 = SPAWN_SECONDS
     ramp_timer: f32 = 0.0
+    /// Seconds this run has lasted, for the stats.
+    alive_time: f32 = 0.0
 }
 
 pub fn MagicBlood.new(w: f32, h: f32, seed: u64) -> MagicBlood {
-    MagicBlood { w: w, h: h, rng: seed | 1 }
+    MagicBlood { w: w, h: h, rng: seed | 1, tune: tune_defaults(mb_tunes()) }
 }
 
 // ── Randomness ────────────────────────────────────────────────────────────────────────────────
@@ -133,7 +131,12 @@ pub fn glyph_color(glyph: u64) -> u64 {
 
 /// The pitch of the `n`th pop in a chain (0 = first): `CHAIN_PITCH_SEMITONES` higher each time.
 pub fn chain_pitch(n: u64) -> f32 {
-    std.f32.exp2(n.to_f32() * CHAIN_PITCH_SEMITONES / 12.0)
+    chain_pitch_step(n, CHAIN_PITCH_SEMITONES)
+}
+
+/// The pitch of the `n`th pop in a chain that rises `semitones` per pop.
+pub fn chain_pitch_step(n: u64, semitones: f32) -> f32 {
+    std.f32.exp2(n.to_f32() * semitones / 12.0)
 }
 
 /// What killing `n` enemies with one stroke adds to the meter: `n` squared (1 gives 1, 2 give 4,
@@ -143,9 +146,19 @@ pub fn meter_gain(n: u64) -> u64 {
     m * m
 }
 
-/// Adds to the meter, keeping it at most `METER_MAX` (the rest is lost).
+/// What killing `n` enemies with one stroke adds with the debug menu's Meter Power (2 = `meter_gain`).
+pub fn meter_gain_of(g: MagicBlood, n: u64) -> u64 {
+    let p = mbv(g, ROW_METER_POWER)
+    if p == 2.0 { return meter_gain(n) }
+    std.f32.round(std.f32.pow(std.num.min(n, 100).to_f32(), p)).to_u64()
+}
+
+/// The meter's full value (Meter Max).
+pub fn meter_max(g: MagicBlood) -> u64 { mbv(g, ROW_METER_MAX).to_u64() }
+
+/// Adds to the meter, keeping it at most Meter Max (the rest is lost).
 pub fn fill_meter(mut g: MagicBlood, amount: u64) {
-    g.meter = std.num.min(g.meter + amount, METER_MAX)
+    g.meter = std.num.min(g.meter + amount, meter_max(g))
 }
 
 // ── Flow ──────────────────────────────────────────────────────────────────────────────────────
@@ -157,8 +170,9 @@ pub fn start_run(mut g: MagicBlood) {
     g.meter = 0
     g.over = false
     g.spawn_timer = 0.0
-    g.current_interval = g.spawn_interval
+    g.current_interval = mbv(g, ROW_SPAWN_INTERVAL)
     g.ramp_timer = 0.0
+    g.alive_time = 0.0
 }
 
 /// Empties the field (on quitting).
@@ -193,16 +207,21 @@ pub fn step(mut g: MagicBlood, dt_in: f32) {
     }
     g.pops = aged
     if g.over { return }
+    g.alive_time += dt
 
-    g.spawn_timer -= dt
-    if g.spawn_timer <= 0.0 {
-        spawn(mut g)
-        g.spawn_timer += g.current_interval
-    }
-    g.ramp_timer += dt
-    if g.ramp_timer >= g.ramp_every {
-        g.ramp_timer -= g.ramp_every
-        g.current_interval = std.f32.max(g.current_interval * g.ramp_multiplier, MIN_INTERVAL)
+    // Pause Spawning (debug) holds both new enemies and the ramp.
+    if !mb_on(g, SH_PAUSE_SPAWN) {
+        g.spawn_timer -= dt
+        if g.spawn_timer <= 0.0 {
+            spawn(mut g)
+            g.spawn_timer += g.current_interval
+        }
+        g.ramp_timer += dt
+        let every = mbv(g, ROW_RAMP_EVERY)
+        if g.ramp_timer >= every {
+            g.ramp_timer -= every
+            g.current_interval = std.f32.max(g.current_interval * mbv(g, ROW_RAMP_MULTIPLIER), mbv(g, ROW_MIN_INTERVAL))
+        }
     }
     if step_enemies(mut g, dt) { finish_run(mut g) }
 }
@@ -215,4 +234,19 @@ pub fn load_saved(mut g: MagicBlood, key: str, value: str) {
     } else if key == MB_BEST_KEY {
         g.best = std.num.parse_u64(value.trim()) ?? 0
     }
+}
+
+/// Empties the play area (debug Clear Screen). Enemies wiped this way score nothing.
+pub fn mb_clear_screen(mut g: MagicBlood) {
+    g.enemies.clear()
+    g.balloons.clear()
+}
+
+/// Adds an enemy of `kind` now, as a normal spawn would (debug Spawn buttons).
+pub fn mb_spawn_kind(mut g: MagicBlood, kind: u64) {
+    let count = balloon_count(mut g, kind)
+    let left = half_width(count) + 0.02
+    let x = left + next_unit(mut g) * std.f32.max(1.0 - 2.0 * left, 0.0)
+    let glyphs = distinct_glyphs(mut g, count)
+    let _ = add_enemy(mut g, kind, x, glyphs.view_of())
 }

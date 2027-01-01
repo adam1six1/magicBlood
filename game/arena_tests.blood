@@ -123,21 +123,22 @@ test "circles come in from the edge aimed at the player and leave past the far s
 test "Glyph Arena keeps its own debug values and best score" {
     let a = quiet_arena()
     press_button(mut a, BUTTON_DEBUG)
-    assert debug_rows(a) == 4
     debug_type(mut a, AROW_CROSS_TIME, "6")
-    assert a.arena.cross_time == 6.0
+    assert gav(a.arena, AROW_CROSS_TIME) == 6.0
     assert a.arena.settings_dirty
     assert !a.magic_blood.settings_dirty
-    assert debug_settings_text(a) == "Spawn Interval: 1.2\nCross Time: 6\nTurn Rate: 90\nPlayer Speed: 1\n"
+    let text = debug_settings_text(a)
+    let want: [str; 4] = ["Spawn Interval: 1.2\n", "Cross Time: 6\n", "Turn Rate: 90\n", "Player Speed: 1\n"]
+    for line in want { assert text.contains(line) }
     let b = App.new(390.0, 844.0, 1)
     load(mut b, ARENA_DEBUG_KEY, "Cross Time: 3\nSpawn Interval: 2")
     load(mut b, ARENA_BEST_KEY, "9")
-    assert b.arena.cross_time == 3.0
-    assert b.arena.spawn_interval == 2.0
+    assert gav(b.arena, AROW_CROSS_TIME) == 3.0
+    assert gav(b.arena, AROW_SPAWN_INTERVAL) == 2.0
     assert b.arena.best == 9
-    assert b.magic_blood.spawn_interval == SPAWN_SECONDS
+    assert mbv(b.magic_blood, ROW_SPAWN_INTERVAL) == SPAWN_SECONDS
     reset_all_settings(mut b)
-    assert b.arena.cross_time == ARENA_CROSS_SECONDS
+    assert gav(b.arena, AROW_CROSS_TIME) == ARENA_CROSS_SECONDS
 }
 
 test "a lost run keeps the best score and the frame asks to save it" {
@@ -211,7 +212,7 @@ test "circles turn toward the player, no faster than the Turn Rate" {
     assert std.f32.abs(std.f32.hypot(f.vx, f.vy) - 0.5) < 0.001
     // With a Turn Rate of 0 circles fly straight.
     debug_type(mut a, AROW_TURN_RATE, "0")
-    assert a.arena.turn_rate == 0.0
+    assert gav(a.arena, AROW_TURN_RATE) == 0.0
     let before = a.arena.foes[0]
     tick(mut a, 0.05)
     let after = a.arena.foes[0]
@@ -277,4 +278,22 @@ test "a floating joystick appears where the thumb lands under the arena" {
     assert a.arena.move_x == 0.0 && a.arena.move_y == 0.0
     pointer_move(mut a, 5, Pt { x: thumb.x, y: thumb.y - STICK_RADIUS })
     assert std.f32.abs(a.arena.move_y + 1.0) < 0.0001
+}
+
+test "Glyph Arena tools: invincible, sizes and spawning a chosen symbol" {
+    let a = quiet_arena()
+    arena_set_row(mut a.arena, AROW_SHARED + SH_INVINCIBLE, 1.0)
+    a.arena.foes.push(Foe { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, glyph: GLYPH_V })
+    arena_ticks(mut a, 0.2)
+    assert a.screen == SCREEN_PLAY
+    arena_clear_screen(mut a.arena)
+    assert a.arena.foes.is_empty()
+    arena_spawn_glyph(mut a.arena, 0.0, GLYPH_CARET)
+    assert a.arena.foes[0].glyph == GLYPH_CARET
+    arena_set_row(mut a.arena, AROW_PLAYER_SIZE, 0.2)
+    assert player_radius(a.arena) == 0.2
+    let items = debug_items(a)
+    let spawns: u64 = 0
+    for it in items { if it.kind == ITEM_ACTION { spawns += 1 } }
+    assert spawns == 5
 }

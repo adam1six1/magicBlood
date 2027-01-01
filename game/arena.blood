@@ -31,17 +31,28 @@ pub const IMAGE_STICK_KNOB: u64 = 2
 
 pub const COLOR_PLAYER: u64 = 0xf2f2f7ff
 pub const COLOR_ARENA: u64 = 0x1b1e2bff
+/// Debug hitbox colors: poppable, not poppable, and the player's touch distance.
+pub const COLOR_HIT_OK: u64 = 0x4cd964ff
+pub const COLOR_HIT_NO: u64 = 0xff3b30ff
+pub const COLOR_HIT_PLAYER: u64 = 0xffffff99
 
 pub const ARENA_DEBUG_KEY: str = "glypharena.debug"
 pub const ARENA_BEST_KEY: str = "glypharena.best"
 /// Glyph Arena's settings (the Settings screen, not the debug menu): where the joystick sits.
 pub const ARENA_SETTINGS_KEY: str = "glypharena.settings"
 
-pub const ARENA_ROWS: u64 = 4
+// Glyph Arena's value ids; the first four keep their old ids and names so saved values load.
 pub const AROW_SPAWN_INTERVAL: u64 = 0
 pub const AROW_CROSS_TIME: u64 = 1
 pub const AROW_TURN_RATE: u64 = 2
 pub const AROW_PLAYER_SPEED: u64 = 3
+pub const AROW_CIRCLE_SIZE: u64 = 4
+pub const AROW_PLAYER_SIZE: u64 = 5
+pub const AROW_STAGGER: u64 = 6
+pub const AROW_PITCH_STEP: u64 = 7
+/// The shared rows (`shared_tune`) start here.
+pub const AROW_SHARED: u64 = 8
+pub const ARENA_ROWS: u64 = 18
 
 /// Where the joystick sits. Floating: it appears wherever a thumb first touches under the arena.
 pub const STICK_BOTTOM_LEFT: u64 = 0
@@ -79,19 +90,27 @@ pub struct Arena {
     pop_pitches: Vec<f32> = []
     spawn_timer: f32 = 0.0
     rng: u64 = 0x2545f4914f6cdd1d
-    spawn_interval: f32 = ARENA_SPAWN_SECONDS
-    cross_time: f32 = ARENA_CROSS_SECONDS
-    turn_rate: f32 = ARENA_TURN_DEGREES
-    player_speed: f32 = ARENA_PLAYER_SPEED
+    /// Debug-menu values by id (see `arena_tune`); the page saves them on the device.
+    tune: Vec<f32> = []
     settings_dirty: bool = false
+    /// Seconds this run has lasted, for the stats.
+    alive_time: f32 = 0.0
     /// Where the joystick sits (a `STICK_*` place); the page saves it.
     stick_place: u64 = STICK_BOTTOM_CENTER
     prefs_dirty: bool = false
 }
 
 pub fn Arena.new(seed: u64) -> Arena {
-    Arena { rng: seed | 1 }
+    Arena { rng: seed | 1, tune: tune_defaults(arena_tunes()) }
 }
+
+/// Glyph Arena's value `id`.
+pub fn gav(g: Arena, id: u64) -> f32 { g.tune[id] }
+
+pub fn ga_on(g: Arena, shared: u64) -> bool { g.tune[AROW_SHARED + shared] > 0.5 }
+
+pub fn player_radius(g: Arena) -> f32 { gav(g, AROW_PLAYER_SIZE) }
+pub fn circle_radius(g: Arena) -> f32 { gav(g, AROW_CIRCLE_SIZE) }
 
 @overflow(wrap)
 pub fn arena_next_u64(mut g: Arena) -> u64 {
@@ -190,6 +209,7 @@ pub fn arena_start(mut g: Arena) {
     g.score = 0
     g.over = false
     g.spawn_timer = 0.0
+    g.alive_time = 0.0
 }
 
 pub fn arena_clear(mut g: Arena) {
@@ -204,15 +224,22 @@ pub fn arena_clear(mut g: Arena) {
 /// heading for the player.
 pub fn arena_spawn(mut g: Arena) {
     let angle = arena_next_unit(mut g) * std.f32.TAU
-    let x = std.f32.cos(angle) * (1.0 + ARENA_ENEMY_RADIUS)
-    let y = std.f32.sin(angle) * (1.0 + ARENA_ENEMY_RADIUS)
+    arena_spawn_glyph(mut g, angle, GLYPH_NONE)
+}
+
+/// A new circle from under the border at `angle`, showing `glyph` (or a random symbol for
+/// `GLYPH_NONE`), heading for the player.
+pub fn arena_spawn_glyph(mut g: Arena, angle: f32, glyph: u64) {
+    let x = std.f32.cos(angle) * (1.0 + circle_radius(g))
+    let y = std.f32.sin(angle) * (1.0 + circle_radius(g))
     let dx = g.px - x
     let dy = g.py - y
     let len = std.f32.max(std.f32.hypot(dx, dy), 0.001)
-    let speed = 2.0 / g.cross_time
+    let speed = 2.0 / gav(g, AROW_CROSS_TIME)
     let glyphs = all_glyphs()
     let pick = std.num.min((arena_next_unit(mut g) * glyphs.len().to_f32()).to_u64(), glyphs.len() - 1)
-    g.foes.push(Foe { x: x, y: y, vx: dx / len * speed, vy: dy / len * speed, glyph: glyphs[pick] })
+    let shown = if glyph == GLYPH_NONE { glyphs[pick] } else { glyph }
+    g.foes.push(Foe { x: x, y: y, vx: dx / len * speed, vy: dy / len * speed, glyph: shown })
 }
 
 /// The player drew `glyph`: every circle showing it stops and pops, nearest the player first,
@@ -236,12 +263,13 @@ pub fn arena_pop_all(mut g: Arena, glyph: u64) {
         }
         ranks.push(rank)
     }
+    let gap = gav(g, AROW_STAGGER)
     let i: u64 = 0
     for f in mut g.foes {
         if hit[i] {
             f.dying = true
             f.chain = ranks[i]
-            f.timer = ranks[i].to_f32() * STAGGER_SECONDS
+            f.timer = ranks[i].to_f32() * gap
         }
         i += 1
     }
@@ -265,11 +293,13 @@ pub fn arena_step(mut g: Arena, dt_in: f32) {
     }
     g.pops = aged
     if g.over { return }
+    g.alive_time += dt
 
     // The player moves with the joystick and stays inside the arena.
-    let nx = g.px + g.move_x * g.player_speed * dt
-    let ny = g.py + g.move_y * g.player_speed * dt
-    let room = 1.0 - ARENA_PLAYER_RADIUS
+    let speed_now = gav(g, AROW_PLAYER_SPEED)
+    let nx = g.px + g.move_x * speed_now * dt
+    let ny = g.py + g.move_y * speed_now * dt
+    let room = 1.0 - player_radius(g)
     let d = std.f32.hypot(nx, ny)
     if d > room {
         g.px = nx / d * room
@@ -279,11 +309,16 @@ pub fn arena_step(mut g: Arena, dt_in: f32) {
         g.py = ny
     }
 
-    g.spawn_timer -= dt
-    if g.spawn_timer <= 0.0 {
-        arena_spawn(mut g)
-        g.spawn_timer += g.spawn_interval
+    if !ga_on(g, SH_PAUSE_SPAWN) {
+        g.spawn_timer -= dt
+        if g.spawn_timer <= 0.0 {
+            arena_spawn(mut g)
+            g.spawn_timer += gav(g, AROW_SPAWN_INTERVAL)
+        }
     }
+    let touch = player_radius(g) + circle_radius(g)
+    let turn = gav(g, AROW_TURN_RATE)
+    let step = gav(g, AROW_PITCH_STEP)
 
     let kept: Vec<Foe> = []
     let hit_player = false
@@ -291,7 +326,7 @@ pub fn arena_step(mut g: Arena, dt_in: f32) {
         if f.dying {
             if f.timer - dt <= 0.0 {
                 g.score += 1
-                g.pop_pitches.push(chain_pitch(f.chain))
+                g.pop_pitches.push(chain_pitch_step(f.chain, step))
                 g.pops.push(Pop { x: f.x, y: f.y, age: 0.0, color: glyph_color(f.glyph) })
                 continue
             }
@@ -307,7 +342,7 @@ pub fn arena_step(mut g: Arena, dt_in: f32) {
             if d < -std.f32.PI { continue(d + std.f32.TAU) }
             break d
         }
-        let most = g.turn_rate * std.f32.PI / 180.0 * dt
+        let most = turn * std.f32.PI / 180.0 * dt
         let turned = heading + std.f32.clamp(diff, -most, most)
         let vx = std.f32.cos(turned) * speed
         let vy = std.f32.sin(turned) * speed
@@ -315,111 +350,86 @@ pub fn arena_step(mut g: Arena, dt_in: f32) {
         let y = f.y + vy * dt
         // Gone once it has crossed and is heading out past the edge.
         if x * x + y * y > ARENA_LEAVE * ARENA_LEAVE && x * vx + y * vy > 0.0 { continue }
-        if dist(Pt { x: x, y: y }, Pt { x: g.px, y: g.py }) < ARENA_PLAYER_RADIUS + ARENA_ENEMY_RADIUS {
+        if dist(Pt { x: x, y: y }, Pt { x: g.px, y: g.py }) < touch {
             hit_player = true
         }
         kept.push(Foe { x: x, y: y, vx: vx, vy: vy, ..f })
     }
     g.foes = kept
-    if hit_player { arena_finish(mut g) }
+    // Invincible (debug): touching a circle does nothing.
+    if hit_player && !ga_on(g, SH_INVINCIBLE) { arena_finish(mut g) }
 }
 
 // ── Debug values ──────────────────────────────────────────────────────────────────────────────
 
-pub fn arena_row_name(row: u64) -> str {
-    if row == AROW_SPAWN_INTERVAL {
-        "Spawn Interval"
-    } else if row == AROW_CROSS_TIME {
-        "Cross Time"
-    } else if row == AROW_TURN_RATE {
-        "Turn Rate"
+pub fn arena_tune(id: u64) -> Tune {
+    if id == AROW_SPAWN_INTERVAL {
+        Tune { section: "Spawning", name: "Spawn Interval", unit: "seconds between circles", lo: 0.1, hi: 10.0, def: ARENA_SPAWN_SECONDS }
+    } else if id == AROW_CROSS_TIME {
+        Tune { section: "Circles", name: "Cross Time", unit: "seconds across the arena", lo: 0.5, hi: 60.0, def: ARENA_CROSS_SECONDS }
+    } else if id == AROW_TURN_RATE {
+        Tune { section: "Circles", name: "Turn Rate", unit: "degrees per second", lo: 0.0, hi: 1080.0, def: ARENA_TURN_DEGREES }
+    } else if id == AROW_CIRCLE_SIZE {
+        Tune { section: "Circles", name: "Circle Size", unit: "arena radii", lo: 0.02, hi: 0.5, def: ARENA_ENEMY_RADIUS }
+    } else if id == AROW_PLAYER_SPEED {
+        Tune { section: "Player", name: "Player Speed", unit: "arena radii per second", lo: 0.1, hi: 10.0, def: ARENA_PLAYER_SPEED }
+    } else if id == AROW_PLAYER_SIZE {
+        Tune { section: "Player", name: "Player Size", unit: "arena radii", lo: 0.01, hi: 0.5, def: ARENA_PLAYER_RADIUS }
+    } else if id == AROW_STAGGER {
+        Tune { section: "Popping", name: "Stagger", unit: "seconds between chained pops", lo: 0.0, hi: 2.0, def: STAGGER_SECONDS }
+    } else if id == AROW_PITCH_STEP {
+        Tune { section: "Popping", name: "Pitch Step", unit: "semitones higher each pop", lo: 0.0, hi: 12.0, def: CHAIN_PITCH_SEMITONES }
     } else {
-        "Player Speed"
+        shared_tune(id - AROW_SHARED)
     }
 }
 
-pub fn arena_row_spec(row: u64) -> RowSpec {
-    if row == AROW_SPAWN_INTERVAL {
-        RowSpec { lo: 0.1, hi: 10.0, unit: "seconds" }
-    } else if row == AROW_CROSS_TIME {
-        RowSpec { lo: 0.5, hi: 60.0, unit: "seconds across the arena" }
-    } else if row == AROW_TURN_RATE {
-        RowSpec { lo: 0.0, hi: 1080.0, unit: "degrees per second" }
-    } else {
-        RowSpec { lo: 0.1, hi: 10.0, unit: "arena radii per second" }
-    }
+pub fn arena_tunes() -> Vec<Tune> {
+    let all: Vec<Tune> = []
+    for id in 0..ARENA_ROWS { all.push(arena_tune(id)) }
+    all
 }
 
-pub fn arena_row_value(g: Arena, row: u64) -> f32 {
-    if row == AROW_SPAWN_INTERVAL {
-        g.spawn_interval
-    } else if row == AROW_CROSS_TIME {
-        g.cross_time
-    } else if row == AROW_TURN_RATE {
-        g.turn_rate
-    } else {
-        g.player_speed
-    }
+/// The order Glyph Arena's values appear in the menu and the saved text.
+pub fn arena_order() -> Vec<u64> {
+    [
+        AROW_SHARED + SH_TIME_SCALE, AROW_SHARED + SH_INVINCIBLE, AROW_SHARED + SH_PAUSE_SPAWN,
+        AROW_SHARED + SH_HITBOXES, AROW_SHARED + SH_STATS,
+        AROW_SPAWN_INTERVAL,
+        AROW_CROSS_TIME, AROW_TURN_RATE, AROW_CIRCLE_SIZE,
+        AROW_PLAYER_SPEED, AROW_PLAYER_SIZE,
+        AROW_STAGGER, AROW_PITCH_STEP,
+        AROW_SHARED + SH_TILT, AROW_SHARED + SH_MIN_STROKE, AROW_SHARED + SH_STRAIGHT,
+        AROW_SHARED + SH_DEPTH, AROW_SHARED + SH_BEND,
+    ]
 }
 
-pub fn arena_set_row(mut g: Arena, row: u64, v: f32) {
-    let spec = arena_row_spec(row)
-    let next = std.f32.clamp(v, spec.lo, spec.hi)
-    if row == AROW_SPAWN_INTERVAL {
-        g.spawn_interval = next
-        g.spawn_timer = std.f32.min(g.spawn_timer, next)
-    } else if row == AROW_CROSS_TIME {
-        g.cross_time = next
-    } else if row == AROW_TURN_RATE {
-        g.turn_rate = next
-    } else {
-        g.player_speed = next
-    }
+pub fn arena_set_row(mut g: Arena, id: u64, v: f32) {
+    if id >= ARENA_ROWS { return }
+    let next = tune_fix(arena_tune(id), v)
+    g.tune[id] = next
+    if id == AROW_SPAWN_INTERVAL { g.spawn_timer = std.f32.min(g.spawn_timer, next) }
     g.settings_dirty = true
 }
 
 pub fn arena_reset_settings(mut g: Arena) {
-    g.spawn_interval = ARENA_SPAWN_SECONDS
-    g.cross_time = ARENA_CROSS_SECONDS
-    g.turn_rate = ARENA_TURN_DEGREES
-    g.player_speed = ARENA_PLAYER_SPEED
+    g.tune = tune_defaults(arena_tunes())
     g.settings_dirty = true
 }
 
-pub fn arena_row_text(g: Arena, row: u64) -> str {
-    trim_number(fixed(arena_row_value(g, row), 2))
-}
+pub fn arena_row_text(g: Arena, id: u64) -> str { tune_text(arena_tune(id), g.tune[id]) }
 
-pub fn arena_type_row(mut g: Arena, row: u64, typed: str) {
-    if row >= ARENA_ROWS { return }
-    let v = std.num.parse_f64(typed.trim().replace(",", ".")) ?? -1.0
-    // Turn Rate may be 0 (circles fly straight); every other value must be positive.
-    let floor_ok = if row == AROW_TURN_RATE { v >= 0.0 } else { v > 0.0 }
-    if !floor_ok || v > 1000000.0 { return }
-    arena_set_row(mut g, row, v.to_f32())
+pub fn arena_type_row(mut g: Arena, id: u64, typed: str) {
+    if id >= ARENA_ROWS { return }
+    if tune_parse(arena_tune(id), typed) is .Some(v) { arena_set_row(mut g, id, v) }
 }
 
 pub fn arena_settings_text(g: Arena) -> str {
-    let s = ""
-    for row in 0..ARENA_ROWS {
-        s.push(arena_row_name(row))
-        s.push(": ")
-        s.push(arena_row_text(g, row))
-        s.push("\n")
-    }
-    s
+    tunes_text(arena_tunes(), g.tune.view_of(), arena_order().view_of())
 }
 
 pub fn arena_load_settings(mut g: Arena, text: str) {
-    for line in text.lines() {
-        let colon = line.find(":") ?? std.u64.MAX
-        if colon == std.u64.MAX { continue }
-        let name = line[0..colon].trim()
-        let value = line[(colon + 1)..line.len()].clone()
-        for row in 0..ARENA_ROWS {
-            if arena_row_name(row) == name { arena_type_row(mut g, row, value) }
-        }
-    }
+    for (id, v) in tunes_read(arena_tunes(), text) { arena_set_row(mut g, id, v) }
 }
 
 pub fn arena_load_saved(mut g: Arena, key: str, value: str) {
@@ -453,10 +463,10 @@ pub fn arena_on_screen(c: Circle, x: f32, y: f32) -> Pt {
 pub fn draw_arena(mut out: [u8], mut pen: Pen, g: Arena, w: f32, h: f32, show_stick: bool, stick: Pt, knob: Pt) {
     let c = arena_circle(w, h)
     disc(mut out, mut pen, c.x, c.y, c.r, COLOR_ARENA)
-    let pr = ARENA_PLAYER_RADIUS * c.r
+    let pr = player_radius(g) * c.r
     let p = arena_on_screen(c, g.px, g.py)
     disc(mut out, mut pen, p.x, p.y, pr, COLOR_PLAYER)
-    let er = ARENA_ENEMY_RADIUS * c.r
+    let er = circle_radius(g) * c.r
     for f in g.foes {
         let at = arena_on_screen(c, f.x, f.y)
         disc(mut out, mut pen, at.x, at.y, er, glyph_color(f.glyph))
@@ -469,13 +479,28 @@ pub fn draw_arena(mut out: [u8], mut pen: Pen, g: Arena, w: f32, h: f32, show_st
         ring(mut out, mut pen, at.x, at.y, er * (1.0 + 0.6 * t), 4.0, (pop.color & 0xffffff00) | alpha)
     }
     // Paint over everything just outside the border, then draw the border on top.
-    let band = (ARENA_LEAVE + ARENA_ENEMY_RADIUS - 1.0) * c.r + 8.0
+    let band = (ARENA_LEAVE + circle_radius(g) - 1.0) * c.r + 8.0
     ring(mut out, mut pen, c.x, c.y, c.r + band * 0.5, band, COLOR_BG)
     ring(mut out, mut pen, c.x, c.y, c.r, 2.0, COLOR_BOUND)
+    // Show Hitboxes (debug): the distance at which a circle hits the player, and each circle
+    // green once it can be popped, red while it's still under the border.
+    if ga_on(g, SH_HITBOXES) {
+        ring(mut out, mut pen, p.x, p.y, pr + er, 2.0, COLOR_HIT_PLAYER)
+        for f in g.foes {
+            let at = arena_on_screen(c, f.x, f.y)
+            let ok = !f.dying && std.f32.hypot(f.x, f.y) <= 1.0
+            ring(mut out, mut pen, at.x, at.y, er, 2.0, if ok { COLOR_HIT_OK } else { COLOR_HIT_NO })
+        }
+    }
     if show_stick {
         let pad = STICK_PAD_SIZE * 0.5
         image(mut out, mut pen, IMAGE_STICK_PAD, Rect { x: stick.x - pad, y: stick.y - pad, w: STICK_PAD_SIZE, h: STICK_PAD_SIZE })
         let nub = STICK_KNOB_SIZE * 0.5
         image(mut out, mut pen, IMAGE_STICK_KNOB, Rect { x: knob.x - nub, y: knob.y - nub, w: STICK_KNOB_SIZE, h: STICK_KNOB_SIZE })
     }
+}
+
+/// Empties the arena (debug Clear Screen). Circles wiped this way score nothing.
+pub fn arena_clear_screen(mut g: Arena) {
+    g.foes.clear()
 }

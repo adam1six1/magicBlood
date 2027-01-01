@@ -35,6 +35,7 @@ pub const COLOR_TRAIL: u64 = 0xffffffcc
 pub const COLOR_BUTTON: u64 = 0x2a2d3dff
 pub const COLOR_BUTTON_EDGE: u64 = 0x4a4e66ff
 pub const COLOR_SHADE: u64 = 0x0b0c12d0
+pub const COLOR_TOGGLE_ON: u64 = 0x2f8f5bff
 
 pub const BUTTON_NONE: u64 = 0
 pub const BUTTON_RESUME: u64 = 2
@@ -50,6 +51,10 @@ pub const BUTTON_GAMES: u64 = 10
 /// On a game's start screen: back to the home screen.
 pub const BUTTON_HOME: u64 = 11
 pub const BUTTON_SETTINGS: u64 = 12
+/// Debug menu: put the current game's values back to their defaults.
+pub const BUTTON_RESET: u64 = 14
+/// Debug menu row `i` (an on/off button or an action): `BUTTON_ITEM + i`.
+pub const BUTTON_ITEM: u64 = 1000
 /// Back from Settings to the pause screen.
 pub const BUTTON_SETTINGS_BACK: u64 = 13
 /// A joystick place on the Settings screen: `BUTTON_STICK + place`.
@@ -99,6 +104,10 @@ pub struct App {
     clipboard: str = ""
     /// Seconds the Copy button keeps saying "Copied".
     copied_timer: f32 = 0.0
+    /// How far the debug menu's list is scrolled, in CSS pixels.
+    debug_scroll: f32 = 0.0
+    /// Frame time in milliseconds, smoothed, for the stats.
+    frame_ms: f32 = 16.7
     /// Each game's own state.
     magic_blood: MagicBlood
     arena: Arena
@@ -169,29 +178,134 @@ pub fn game_glyph(mut a: App, glyph: u64) -> u64 {
     COLOR_TRAIL
 }
 
-pub fn debug_rows(a: App) -> u64 {
-    if a.current == GAME_MAGIC_BLOOD { DEBUG_ROWS } else if a.current == GAME_ARENA { ARENA_ROWS } else { 0 }
+/// How the current game reads strokes (its Drawing debug values).
+pub fn game_recog(a: App) -> Recog {
+    if a.current == GAME_ARENA { recog_from(a.arena.tune.view_of(), AROW_SHARED) } else { recog_from(a.magic_blood.tune.view_of(), ROW_SHARED) }
 }
 
-pub fn debug_row_name(a: App, row: u64) -> str {
-    if a.current == GAME_ARENA { arena_row_name(row) } else { row_name(row) }
+/// One of the current game's shared debug values (`SH_*`).
+pub fn game_shared(a: App, k: u64) -> f32 {
+    if a.current == GAME_ARENA { a.arena.tune[AROW_SHARED + k] } else { a.magic_blood.tune[ROW_SHARED + k] }
 }
 
-pub fn debug_row_unit(a: App, row: u64) -> str {
-    if a.current == GAME_ARENA { arena_row_spec(row).unit } else { row_spec(row).unit }
-}
-
-pub fn debug_row_text(a: App, row: u64) -> str {
-    if a.current == GAME_ARENA { arena_row_text(a.arena, row) } else { row_text(a.magic_blood, row) }
-}
+pub fn game_shared_on(a: App, k: u64) -> bool { game_shared(a, k) > 0.5 }
 
 pub fn debug_type(mut a: App, row: u64, typed: str) {
     if a.current == GAME_MAGIC_BLOOD { type_row(mut a.magic_blood, row, typed) }
     if a.current == GAME_ARENA { arena_type_row(mut a.arena, row, typed) }
 }
 
+priv fn debug_flip(mut a: App, row: u64) {
+    if a.current == GAME_ARENA {
+        arena_set_row(mut a.arena, row, if a.arena.tune[row] > 0.5 { 0.0 } else { 1.0 })
+    } else {
+        set_row(mut a.magic_blood, row, if a.magic_blood.tune[row] > 0.5 { 0.0 } else { 1.0 })
+    }
+}
+
 pub fn debug_settings_text(a: App) -> str {
     if a.current == GAME_ARENA { arena_settings_text(a.arena) } else { settings_text(a.magic_blood) }
+}
+
+/// The current game's debug values back to their defaults (the menu's Reset).
+pub fn reset_game_settings(mut a: App) {
+    if a.current == GAME_ARENA { arena_reset_settings(mut a.arena) } else { reset_settings(mut a.magic_blood) }
+}
+
+// Debug actions.
+pub const ACT_CLEAR: u64 = 0
+/// Magic Blood: `ACT_SPAWN + kind`. Glyph Arena: `ACT_SPAWN + glyph`.
+pub const ACT_SPAWN: u64 = 10
+
+pub fn glyph_name(glyph: u64) -> str {
+    if glyph == GLYPH_HLINE {
+        "horizontal line"
+    } else if glyph == GLYPH_VLINE {
+        "vertical line"
+    } else if glyph == GLYPH_CARET {
+        "upside-down V"
+    } else {
+        "V"
+    }
+}
+
+/// A number with one decimal ("12.5").
+priv fn one_place(x: f32) -> str { trim_number(fixed(x, 1)) }
+
+/// Live numbers for the stats: (label, value) pairs.
+pub fn game_stats(a: App) -> Vec<(str, str)> {
+    let fps = if a.frame_ms > 0.0 { 1000.0 / a.frame_ms } else { 0.0 }
+    let stats: Vec<(str, str)> = [("Frame", "${one_place(fps)} fps, ${one_place(a.frame_ms)} ms")]
+    if a.current == GAME_ARENA {
+        let g = a.arena
+        stats.push(("Circles", "${g.foes.len()}"))
+        stats.push(("Spawn every", "${trim_number(fixed(gav(g, AROW_SPAWN_INTERVAL), 2))} s"))
+        stats.push(("Alive", "${one_place(g.alive_time)} s"))
+        stats.push(("Score", "${g.score}"))
+    } else {
+        let g = a.magic_blood
+        stats.push(("Enemies", "${g.enemies.len()}"))
+        stats.push(("Balloons", "${g.balloons.len()}"))
+        stats.push(("Spawn every", "${trim_number(fixed(g.current_interval, 2))} s"))
+        stats.push(("Alive", "${one_place(g.alive_time)} s"))
+        stats.push(("Meter", "${g.meter} of ${meter_max(g)}"))
+    }
+    stats
+}
+
+/// The debug menu's rows for the current game: Tools, the spawn and clear actions, its other
+/// values by section, then live stats.
+pub fn debug_items(a: App) -> Vec<DebugItem> {
+    let items = if a.current == GAME_ARENA {
+        tune_items(arena_tunes(), a.arena.tune.view_of(), arena_order().view_of())
+    } else {
+        tune_items(mb_tunes(), a.magic_blood.tune.view_of(), mb_order().view_of())
+    }
+    // Actions go right after the Tools section, which comes first.
+    let actions: Vec<DebugItem> = [DebugItem { kind: ITEM_SECTION, label: "Spawn now" }]
+    if a.current == GAME_ARENA {
+        for glyph in all_glyphs() {
+            actions.push(DebugItem { kind: ITEM_ACTION, id: ACT_SPAWN + glyph, label: "Spawn ${glyph_name(glyph)}" })
+        }
+    } else {
+        actions.push(DebugItem { kind: ITEM_ACTION, id: ACT_SPAWN + KIND_GREY, label: "Spawn grey enemy" })
+        actions.push(DebugItem { kind: ITEM_ACTION, id: ACT_SPAWN + KIND_YELLOW, label: "Spawn yellow enemy" })
+    }
+    actions.push(DebugItem { kind: ITEM_ACTION, id: ACT_CLEAR, label: "Clear screen" })
+    // Find where Tools ends: the second section header.
+    let cut = loop (i: u64 = 1) {
+        if i >= items.len() { break items.len() }
+        if items[i].kind == ITEM_SECTION { break i }
+        continue(i + 1)
+    }
+    let all: Vec<DebugItem> = []
+    for i in 0..cut { all.push(items[i].clone()) }
+    for it in actions { all.push(it.clone()) }
+    for i in cut..items.len() { all.push(items[i].clone()) }
+    all.push(DebugItem { kind: ITEM_SECTION, label: "Stats" })
+    for (label, value) in game_stats(a) {
+        all.push(DebugItem { kind: ITEM_STAT, label: label.clone(), detail: value.clone() })
+    }
+    all
+}
+
+/// A tap on debug row `i`: flips an on/off value or runs an action.
+pub fn press_item(mut a: App, i: u64) {
+    let items = debug_items(a)
+    if i >= items.len() { return }
+    let it = items[i].clone()
+    if it.kind == ITEM_TOGGLE {
+        debug_flip(mut a, it.id)
+    } else if it.kind == ITEM_ACTION {
+        if it.id == ACT_CLEAR {
+            if a.current == GAME_ARENA { arena_clear_screen(mut a.arena) } else { mb_clear_screen(mut a.magic_blood) }
+        } else if a.current == GAME_ARENA {
+            let angle = arena_next_unit(mut a.arena) * std.f32.TAU
+            arena_spawn_glyph(mut a.arena, angle, it.id - ACT_SPAWN)
+        } else {
+            mb_spawn_kind(mut a.magic_blood, it.id - ACT_SPAWN)
+        }
+    }
 }
 
 /// Every key a game saves on the device, one per line; the page hands each back with `load`.
@@ -341,6 +455,10 @@ pub fn press_button(mut a: App, b: u64) {
         // Refresh also puts the debug values back to their defaults.
         reset_all_settings(mut a)
         a.reload_requested = true
+    } else if b >= BUTTON_ITEM {
+        press_item(mut a, b - BUTTON_ITEM)
+    } else if b == BUTTON_RESET {
+        reset_game_settings(mut a)
     } else if b == BUTTON_COPY {
         a.clipboard = debug_settings_text(a)
         a.copied_timer = 1.5
@@ -374,6 +492,7 @@ pub fn auto_pause(mut a: App) {
 
 /// Moves everything on by `dt` seconds.
 pub fn tick(mut a: App, dt_in: f32) {
+    if dt_in > 0.0 && dt_in < 1.0 { a.frame_ms = a.frame_ms * 0.9 + dt_in * 1000.0 * 0.1 }
     let dt = std.f32.clamp(dt_in, 0.0, 0.05)
     a.copied_timer = std.f32.max(a.copied_timer - dt, 0.0)
     if !a.fading.is_empty() {
@@ -385,7 +504,29 @@ pub fn tick(mut a: App, dt_in: f32) {
     a.magic_blood.pop_pitches.clear()
     a.arena.pop_pitches.clear()
     if a.screen != SCREEN_PLAY { return }
-    if game_step(mut a, dt) {
+    // Time Scale (debug) runs the game faster or slower, in steps of at most 0.05 s so nothing
+    // jumps past anything. Each step clears its own sounds, so they are gathered up here.
+    let left = dt * game_shared(a, SH_TIME_SCALE)
+    let mb_pitches: Vec<f32> = []
+    let mb_pops: u64 = 0
+    let mb_thuds: u64 = 0
+    let ga_pitches: Vec<f32> = []
+    let over = loop (rest: f32 = left) {
+        if rest <= 0.00001 { break false }
+        let s = std.f32.min(rest, 0.05)
+        let done = game_step(mut a, s)
+        for p in a.magic_blood.pop_pitches { mb_pitches.push(p) }
+        mb_pops += a.magic_blood.pops_this_step
+        mb_thuds += a.magic_blood.thuds_this_step
+        for p in a.arena.pop_pitches { ga_pitches.push(p) }
+        if done { break true }
+        continue(rest - s)
+    }
+    a.magic_blood.pop_pitches = mb_pitches
+    a.magic_blood.pops_this_step = mb_pops
+    a.magic_blood.thuds_this_step = mb_thuds
+    a.arena.pop_pitches = ga_pitches
+    if over {
         release_fingers(mut a)
         a.screen = SCREEN_OVER
     }
@@ -434,6 +575,10 @@ pub fn pointer_move(mut a: App, id: u64, p: Pt) {
     let step = dist(last, p)
     if step < 2.0 { return }
     a.press_travel += step
+    // On the debug menu a drag scrolls the list.
+    if a.screen == SCREEN_DEBUG && a.press_travel >= TAP_SLOP {
+        a.debug_scroll = std.f32.clamp(a.debug_scroll - (p.y - last.y), 0.0, debug_scroll_max(a))
+    }
     if n < MAX_STROKE_POINTS { a.stroke.push(p) }
 }
 
@@ -451,7 +596,7 @@ pub fn pointer_up(mut a: App, id: u64, p: Pt) {
         return
     }
     if a.screen == SCREEN_PLAY {
-        let glyph = read_stroke(a.stroke.view_of())
+        let glyph = read_stroke_with(a.stroke.view_of(), game_recog(a))
         a.fade_color = game_glyph(mut a, glyph)
         a.fade_age = 0.0
         a.fading = std.mem.take(mut a.stroke)
