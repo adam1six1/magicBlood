@@ -1,6 +1,6 @@
-/// The debug menu: tuning values typed into number fields, applied right away. Opened from the
-/// Debug button beside the pause button. The page saves the values on the device (as the text
-/// `settings_text` makes) and hands them back on the next visit; Refresh resets them.
+/// Magic Blood's debug values (the rows, their limits, saving and loading them as text), then the
+/// debug menu's screen, which the shell shares with every game: values typed into number fields,
+/// applied right away, opened from the Debug button beside the pause button.
 namespace magicblood
 
 pub const DEBUG_ROWS: u64 = 5
@@ -42,7 +42,7 @@ pub fn row_spec(row: u64) -> RowSpec {
     }
 }
 
-pub fn row_value(g: Game, row: u64) -> f32 {
+pub fn row_value(g: MagicBlood, row: u64) -> f32 {
     if row == ROW_SPAWN_INTERVAL {
         g.spawn_interval
     } else if row == ROW_RAMP_MULTIPLIER {
@@ -57,7 +57,7 @@ pub fn row_value(g: Game, row: u64) -> f32 {
 }
 
 /// Sets `row` to `v`, pulled inside its limits, and applies it right away.
-pub fn set_row(mut g: Game, row: u64, v: f32) {
+pub fn set_row(mut g: MagicBlood, row: u64, v: f32) {
     let spec = row_spec(row)
     let next = std.f32.clamp(v, spec.lo, spec.hi)
     if row == ROW_SPAWN_INTERVAL {
@@ -77,7 +77,7 @@ pub fn set_row(mut g: Game, row: u64, v: f32) {
 }
 
 /// Every debug value back to its default.
-pub fn reset_settings(mut g: Game) {
+pub fn reset_settings(mut g: MagicBlood) {
     g.spawn_interval = SPAWN_SECONDS
     g.current_interval = SPAWN_SECONDS
     g.ramp_multiplier = RAMP_MULTIPLIER
@@ -89,7 +89,7 @@ pub fn reset_settings(mut g: Game) {
 
 /// All debug values as text, one "Name: value" line each. Copy puts this on the clipboard, and
 /// the page saves it on the device.
-pub fn settings_text(g: Game) -> str {
+pub fn settings_text(g: MagicBlood) -> str {
     let s = ""
     for row in 0..DEBUG_ROWS {
         s.push(row_name(row))
@@ -102,7 +102,7 @@ pub fn settings_text(g: Game) -> str {
 
 /// Reads text in the `settings_text` form and applies every line it recognizes. Anything else
 /// is ignored.
-pub fn load_settings(mut g: Game, text: str) {
+pub fn load_settings(mut g: MagicBlood, text: str) {
     for line in text.lines() {
         let colon = line.find(":") ?? std.u64.MAX
         if colon == std.u64.MAX { continue }
@@ -116,7 +116,7 @@ pub fn load_settings(mut g: Game, text: str) {
 
 /// Applies a value the player typed into `row`'s field. Text that isn't a positive number is
 /// ignored and the old value stays.
-pub fn type_row(mut g: Game, row: u64, typed: str) {
+pub fn type_row(mut g: MagicBlood, row: u64, typed: str) {
     if row >= DEBUG_ROWS { return }
     let v = std.num.parse_f64(typed.trim().replace(",", ".")) ?? -1.0
     if !(v > 0.0) || v > 1000000.0 { return }
@@ -145,7 +145,7 @@ pub fn fixed(x: f32, places: u64) -> str {
 }
 
 /// A row's value as the field shows it: up to two decimals, no trailing zeros ("1.5", "10").
-pub fn row_text(g: Game, row: u64) -> str {
+pub fn row_text(g: MagicBlood, row: u64) -> str {
     let s = fixed(row_value(g, row), 2)
     loop (t: str = s) {
         if t.ends_with("0") || t.ends_with(".") {
@@ -161,51 +161,51 @@ pub fn row_text(g: Game, row: u64) -> str {
 // ── Layout ────────────────────────────────────────────────────────────────────────────────────
 
 /// The in-game Debug button, beside the pause button.
-pub fn debug_button_rect(g: Game) -> Rect {
-    let p = pause_rect(g)
+pub fn debug_button_rect(a: App) -> Rect {
+    let p = pause_rect(a)
     Rect { x: p.x - 92.0, y: p.y + 8.0, w: 84.0, h: 40.0 }
 }
 
-pub fn debug_rows_top(g: Game) -> f32 { std.f32.max(g.h * 0.12, 84.0) }
+pub fn debug_rows_top(a: App) -> f32 { std.f32.max(a.h * 0.12, 84.0) }
 
-pub fn debug_row_top(g: Game, row: u64) -> f32 {
-    debug_rows_top(g) + row.to_f32() * 68.0
+pub fn debug_row_top(a: App, row: u64) -> f32 {
+    debug_rows_top(a) + row.to_f32() * 68.0
 }
 
 /// Where `row`'s number field sits. The page puts a real text field there.
-pub fn field_rect(g: Game, row: u64) -> Rect {
-    Rect { x: g.w - 20.0 - 110.0, y: debug_row_top(g, row) + 4.0, w: 110.0, h: 48.0 }
+pub fn field_rect(a: App, row: u64) -> Rect {
+    Rect { x: a.w - 20.0 - 110.0, y: debug_row_top(a, row) + 4.0, w: 110.0, h: 48.0 }
 }
 
-pub fn copy_rect(g: Game) -> Rect {
-    button_rect(g, debug_row_top(g, DEBUG_ROWS) + 8.0, 0)
+pub fn copy_rect(a: App) -> Rect {
+    button_rect(a, debug_row_top(a, debug_rows(a)) + 8.0, 0)
 }
 
-pub fn back_rect(g: Game) -> Rect {
-    button_rect(g, debug_row_top(g, DEBUG_ROWS) + 8.0, 1)
+pub fn back_rect(a: App) -> Rect {
+    button_rect(a, debug_row_top(a, debug_rows(a)) + 8.0, 1)
 }
 
-pub fn debug_button_at(g: Game, p: Pt) -> u64 {
-    if copy_rect(g).contains(p) { return BUTTON_COPY }
-    if back_rect(g).contains(p) { return BUTTON_BACK }
+pub fn debug_button_at(a: App, p: Pt) -> u64 {
+    if copy_rect(a).contains(p) { return BUTTON_COPY }
+    if back_rect(a).contains(p) { return BUTTON_BACK }
     BUTTON_NONE
 }
 
-pub fn draw_debug(mut out: [u8], mut pen: Pen, g: Game) {
-    let mid = g.w * 0.5
-    text(mut out, mut pen, mid, debug_rows_top(g) - 44.0, 30.0, COLOR_TEXT, ALIGN_CENTER, "Debug")
-    for row in 0..DEBUG_ROWS {
-        let top = debug_row_top(g, row)
-        text(mut out, mut pen, 20.0, top + 18.0, 18.0, COLOR_TEXT, ALIGN_LEFT, row_name(row))
-        text(mut out, mut pen, 20.0, top + 40.0, 14.0, COLOR_DIM, ALIGN_LEFT, row_spec(row).unit)
-        number_field(mut out, mut pen, row, field_rect(g, row), row_text(g, row))
+pub fn draw_debug(mut out: [u8], mut pen: Pen, a: App) {
+    let mid = a.w * 0.5
+    text(mut out, mut pen, mid, debug_rows_top(a) - 44.0, 30.0, COLOR_TEXT, ALIGN_CENTER, "Debug")
+    for row in 0..debug_rows(a) {
+        let top = debug_row_top(a, row)
+        text(mut out, mut pen, 20.0, top + 18.0, 18.0, COLOR_TEXT, ALIGN_LEFT, debug_row_name(a, row))
+        text(mut out, mut pen, 20.0, top + 40.0, 14.0, COLOR_DIM, ALIGN_LEFT, debug_row_unit(a, row))
+        number_field(mut out, mut pen, row, field_rect(a, row), debug_row_text(a, row))
     }
-    draw_button(mut out, mut pen, copy_rect(g), if g.copied_timer > 0.0 { "Copied" } else { "Copy" })
-    draw_button(mut out, mut pen, back_rect(g), "Back")
+    draw_button(mut out, mut pen, copy_rect(a), if a.copied_timer > 0.0 { "Copied" } else { "Copy" })
+    draw_button(mut out, mut pen, back_rect(a), "Back")
 }
 
-pub fn draw_debug_button(mut out: [u8], mut pen: Pen, g: Game) {
-    let b = debug_button_rect(g)
+pub fn draw_debug_button(mut out: [u8], mut pen: Pen, a: App) {
+    let b = debug_button_rect(a)
     box(mut out, mut pen, b, 12.0, COLOR_BUTTON)
     text(mut out, mut pen, b.x + b.w * 0.5, b.y + b.h * 0.5, 16.0, COLOR_DIM, ALIGN_CENTER, "Debug")
 }

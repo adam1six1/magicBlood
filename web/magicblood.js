@@ -51,9 +51,8 @@ const decoder = new TextDecoder();
 const sounds = [];
 // Number fields the latest frame asked for: [row, x, y, w, h, text].
 const fieldOps = [];
-// Text the latest frame asked to save on the device, if any.
-let saveText = null;
-const SAVE_KEY = 'magicblood.debug';
+// Values the latest frame asked to save on the device: [key, text].
+const saves = [];
 let reloadAsked = false;
 
 // Loads the page again from the server under a fresh address, so no cached page, script or
@@ -65,7 +64,7 @@ function reloadFresh() {
 function paint(memory, ptr, bytes) {
   sounds.length = 0;
   fieldOps.length = 0;
-  saveText = null;
+  saves.length = 0;
   const q = new Int32Array(memory.buffer, ptr, bytes >> 2);
   const u8 = new Uint8Array(memory.buffer, ptr, bytes);
   const n = q.length;
@@ -128,11 +127,15 @@ function paint(memory, ptr, bytes) {
       case 9: // RELOAD
         reloadAsked = true;
         i += 1; break;
-      case 11: { // SAVE length bytes
-        const len = q[i + 1];
-        const start = (i + 2) * 4;
-        saveText = decoder.decode(u8.subarray(start, start + len));
-        i += 2 + ((len + 3) >> 2); break;
+      case 11: { // SAVE key_length key_bytes text_length text_bytes
+        const klen = q[i + 1];
+        const kstart = (i + 2) * 4;
+        const v = i + 2 + ((klen + 3) >> 2);
+        const vlen = q[v];
+        const vstart = (v + 1) * 4;
+        saves.push([decoder.decode(u8.subarray(kstart, kstart + klen)),
+          decoder.decode(u8.subarray(vstart, vstart + vlen))]);
+        i = v + 1 + ((vlen + 3) >> 2); break;
       }
       case 10: { // FIELD row x y w h length bytes
         const len = q[i + 6];
@@ -228,21 +231,37 @@ function playSounds(e) {
   }
 }
 
-function saveSettings() {
-  if (saveText === null) return;
-  try { localStorage.setItem(SAVE_KEY, saveText); } catch { /* private mode: not saved */ }
+function saveValues() {
+  for (const [key, text] of saves) {
+    try { localStorage.setItem(key, text); } catch { /* private mode: not saved */ }
+  }
 }
 
-function loadSettings(e, game) {
-  let text = null;
-  try { text = localStorage.getItem(SAVE_KEY); } catch { /* private mode */ }
-  if (!text) return;
+// Hands `text` to a Blood export that takes (handle, ..., bytes, length) as its last arguments.
+function withText(e, text, call) {
   const bytes = new TextEncoder().encode(text);
-  const ptr = e.blood_alloc(bytes.length, 1) >>> 0;
+  const size = Math.max(bytes.length, 1);
+  const ptr = e.blood_alloc(size, 1) >>> 0;
   if (!ptr) return;
   new Uint8Array(e.memory.buffer, ptr, bytes.length).set(bytes);
-  e.mb_load_settings(game, ptr, bytes.length);
-  e.blood_free(ptr, bytes.length);
+  call(ptr, bytes.length);
+  e.blood_free(ptr, size);
+}
+
+// Blood names the keys its games save under; each saved value goes back to it.
+function loadValues(e, game) {
+  const ptr = e.blood_alloc(1024, 1) >>> 0;
+  if (!ptr) return;
+  const n = e.mb_storage_keys(ptr, 1024);
+  const keys = decoder.decode(new Uint8Array(e.memory.buffer, ptr, n).slice()).split('\n');
+  e.blood_free(ptr, 1024);
+  for (const key of keys) {
+    if (!key) continue;
+    let text = null;
+    try { text = localStorage.getItem(key); } catch { /* private mode */ }
+    if (text === null) continue;
+    withText(e, key, (kp, kl) => withText(e, text, (vp, vl) => e.mb_load(game, kp, kl, vp, vl)));
+  }
 }
 
 // Copies text Blood left for the clipboard. Called inside the tap's own handler, since browsers
@@ -292,16 +311,11 @@ async function main() {
   if (!game) throw new Error('the game could not start');
   const out = e.blood_alloc(CAPACITY, 16) >>> 0;
   if (!out) throw new Error('out of memory');
-  {
-    const label = new TextEncoder().encode(BUILD);
-    const ptr = e.blood_alloc(label.length, 1) >>> 0;
-    if (ptr) {
-      new Uint8Array(e.memory.buffer, ptr, label.length).set(label);
-      e.mb_set_build(game, ptr, label.length);
-      e.blood_free(ptr, label.length);
-    }
-  }
-  loadSettings(e, game);
+  withText(e, BUILD, (ptr, len) => e.mb_set_build(game, ptr, len));
+  loadValues(e, game);
+  // A game's own link (?game=<name>) opens straight to that game.
+  const link = new URLSearchParams(location.search).get('game');
+  if (link) withText(e, link, (ptr, len) => e.mb_open(game, ptr, len));
 
   window.addEventListener('resize', () => { fit(); e.mb_resize(game, width, height); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) e.mb_hidden(game); });
@@ -351,7 +365,7 @@ async function main() {
       const bytes = e.mb_frame(game, dt, out, CAPACITY);
       paint(e.memory, out, bytes);
       playSounds(e);
-      saveSettings();
+      saveValues();
       placeFields(e, game);
       if (reloadAsked) { reloadFresh(); return; }
     } catch (err) {

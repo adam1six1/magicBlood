@@ -1,4 +1,4 @@
-/// Turning the game state into a draw list.
+/// Turning the state into a draw list: Magic Blood's field, then the shell's screens.
 namespace magicblood
 
 pub fn draw_glyph(mut out: [u8], mut pen: Pen, glyph: u64, c: Pt, r: f32) {
@@ -35,7 +35,7 @@ pub fn draw_button(mut out: [u8], mut pen: Pen, b: Rect, label: str) {
 
 /// Draws every enemy: strings, then all squares, then all balloons, so a balloon always sits
 /// over every square, its own enemy's or another's.
-pub fn draw_enemies(mut out: [u8], mut pen: Pen, g: Game, f: Rect) {
+pub fn draw_enemies(mut out: [u8], mut pen: Pen, g: MagicBlood, f: Rect) {
     let r = BALLOON_RADIUS * f.w
     let side = SQUARE * f.w
     for b in g.balloons {
@@ -59,7 +59,7 @@ pub fn draw_enemies(mut out: [u8], mut pen: Pen, g: Game, f: Rect) {
     }
 }
 
-pub fn draw_field(mut out: [u8], mut pen: Pen, g: Game) {
+pub fn draw_field(mut out: [u8], mut pen: Pen, g: MagicBlood) {
     let f = field(g)
     draw_enemies(mut out, mut pen, g, f)
     let r = BALLOON_RADIUS * f.w
@@ -80,7 +80,7 @@ pub fn draw_field(mut out: [u8], mut pen: Pen, g: Game) {
 }
 
 /// The meter: a bar under the floor, as wide as the play area, filled in proportion.
-pub fn draw_meter(mut out: [u8], mut pen: Pen, g: Game, f: Rect) {
+pub fn draw_meter(mut out: [u8], mut pen: Pen, g: MagicBlood, f: Rect) {
     let bar = Rect { x: f.x, y: f.y + f.h + 12.0, w: f.w, h: 10.0 }
     box(mut out, mut pen, bar, 5.0, COLOR_BUTTON)
     if g.meter > 0 {
@@ -89,12 +89,12 @@ pub fn draw_meter(mut out: [u8], mut pen: Pen, g: Game, f: Rect) {
     }
 }
 
-pub fn draw_score(mut out: [u8], mut pen: Pen, g: Game) {
-    text(mut out, mut pen, 20.0, 36.0, 28.0, COLOR_TEXT, ALIGN_LEFT, "${g.score}")
+pub fn draw_score(mut out: [u8], mut pen: Pen, a: App) {
+    text(mut out, mut pen, 20.0, 36.0, 28.0, COLOR_TEXT, ALIGN_LEFT, "${game_score(a)}")
 }
 
-pub fn draw_pause_icon(mut out: [u8], mut pen: Pen, g: Game) {
-    let b = pause_rect(g)
+pub fn draw_pause_icon(mut out: [u8], mut pen: Pen, a: App) {
+    let b = pause_rect(a)
     box(mut out, mut pen, b, 12.0, COLOR_BUTTON)
     let cx = b.x + b.w * 0.5
     let cy = b.y + b.h * 0.5
@@ -102,73 +102,98 @@ pub fn draw_pause_icon(mut out: [u8], mut pen: Pen, g: Game) {
     box(mut out, mut pen, Rect { x: cx + 3.0, y: cy - 12.0, w: 7.0, h: 24.0 }, 2.0, COLOR_TEXT)
 }
 
-pub fn draw_trail(mut out: [u8], mut pen: Pen, g: Game) {
-    if g.fading.len() >= 2 {
-        let t = std.f32.clamp(g.fade_age / FADE_SECONDS, 0.0, 1.0)
-        let alpha = ((g.fade_color & 255).to_f32() * (1.0 - t)).to_u64()
-        polyline(mut out, mut pen, g.fading.view_of(), 6.0, (g.fade_color & 0xffffff00) | alpha)
+pub fn draw_trail(mut out: [u8], mut pen: Pen, a: App) {
+    if a.fading.len() >= 2 {
+        let t = std.f32.clamp(a.fade_age / FADE_SECONDS, 0.0, 1.0)
+        let alpha = ((a.fade_color & 255).to_f32() * (1.0 - t)).to_u64()
+        polyline(mut out, mut pen, a.fading.view_of(), 6.0, (a.fade_color & 0xffffff00) | alpha)
     }
-    if g.pressing && g.stroke.len() >= 2 {
-        polyline(mut out, mut pen, g.stroke.view_of(), 6.0, COLOR_TRAIL)
+    if a.pressing && a.stroke.len() >= 2 {
+        polyline(mut out, mut pen, a.stroke.view_of(), 6.0, COLOR_TRAIL)
     }
 }
 
-pub fn shade(mut out: [u8], mut pen: Pen, g: Game) {
-    box(mut out, mut pen, Rect { x: 0.0, y: 0.0, w: g.w, h: g.h }, 0.0, COLOR_SHADE)
+pub fn shade(mut out: [u8], mut pen: Pen, a: App) {
+    box(mut out, mut pen, Rect { x: 0.0, y: 0.0, w: a.w, h: a.h }, 0.0, COLOR_SHADE)
+}
+
+/// The current game's play area.
+pub fn draw_game(mut out: [u8], mut pen: Pen, a: App) {
+    if a.current == GAME_MAGIC_BLOOD { draw_field(mut out, mut pen, a.magic_blood) }
+}
+
+/// Sounds and saves the current game asked for this frame.
+pub fn game_requests(mut out: [u8], mut pen: Pen, a: App) {
+    let m = a.magic_blood
+    for _ in 0..m.thuds_this_step {
+        sound(mut out, mut pen, SOUND_THUD, 1.0)
+    }
+    for pitch in m.pop_pitches {
+        sound(mut out, mut pen, SOUND_POP, pitch)
+    }
+    if m.settings_dirty { save(mut out, mut pen, MB_DEBUG_KEY, settings_text(m)) }
+    if m.best_dirty { save(mut out, mut pen, MB_BEST_KEY, "${m.best}") }
 }
 
 /// Writes the whole frame into `out` and returns how many bytes it used.
-pub fn render(mut out: [u8], g: Game) -> u64 {
+pub fn render(mut out: [u8], a: App) -> u64 {
     let pen = Pen {}
     clear(mut out, mut pen, COLOR_BG)
-    for _ in 0..g.clicks_pending {
+    for _ in 0..a.clicks_pending {
         sound(mut out, mut pen, SOUND_CLICK, 1.0)
     }
-    for _ in 0..g.thuds_this_step {
-        sound(mut out, mut pen, SOUND_THUD, 1.0)
-    }
-    if g.settings_dirty { save(mut out, mut pen, settings_text(g)) }
-    for pitch in g.pop_pitches {
-        sound(mut out, mut pen, SOUND_POP, pitch)
-    }
-    let mid = g.w * 0.5
-    if g.screen == SCREEN_MENU {
-        text(mut out, mut pen, mid, g.h * 0.3, std.f32.min(g.w * 0.11, 56.0), COLOR_TEXT, ALIGN_CENTER, "MAGIC BLOOD")
-        text(mut out, mut pen, mid, g.h * 0.3 + 52.0, 18.0, COLOR_DIM, ALIGN_CENTER, "Pop every balloon before it lands")
-        draw_button(mut out, mut pen, button_rect(g, menu_buttons_top(g), 0), "Play")
-        draw_button(mut out, mut pen, button_rect(g, menu_buttons_top(g), 1), "Refresh")
-        if !g.build.is_empty() {
-            text(mut out, mut pen, mid, g.h - 18.0, 13.0, COLOR_DIM, ALIGN_CENTER, "Build ${g.build}")
+    game_requests(mut out, mut pen, a)
+    let mid = a.w * 0.5
+    if a.screen == SCREEN_HOME {
+        draw_button(mut out, mut pen, button_rect(a, home_buttons_top(a), 0), "Play")
+        draw_button(mut out, mut pen, button_rect(a, home_buttons_top(a), 1), "Refresh")
+        if !a.build.is_empty() {
+            text(mut out, mut pen, mid, a.h - 18.0, 13.0, COLOR_DIM, ALIGN_CENTER, "Build ${a.build}")
         }
-    } else if g.screen == SCREEN_PLAY {
-        draw_field(mut out, mut pen, g)
-        draw_trail(mut out, mut pen, g)
-        draw_score(mut out, mut pen, g)
-        draw_pause_icon(mut out, mut pen, g)
-        draw_debug_button(mut out, mut pen, g)
-    } else if g.screen == SCREEN_PAUSED {
-        draw_field(mut out, mut pen, g)
-        draw_score(mut out, mut pen, g)
-        shade(mut out, mut pen, g)
-        text(mut out, mut pen, mid, g.h * 0.3, 44.0, COLOR_TEXT, ALIGN_CENTER, "Paused")
-        let top = pause_buttons_top(g)
-        draw_button(mut out, mut pen, button_rect(g, top, 0), "Resume")
-        draw_button(mut out, mut pen, button_rect(g, top, 1), "Retry")
-        draw_button(mut out, mut pen, button_rect(g, top, 2), "Quit to menu")
-    } else if g.screen == SCREEN_DEBUG {
-        draw_field(mut out, mut pen, g)
-        shade(mut out, mut pen, g)
-        draw_debug(mut out, mut pen, g)
+    } else if a.screen == SCREEN_LIST {
+        text(mut out, mut pen, mid, list_buttons_top(a) - 56.0, 30.0, COLOR_TEXT, ALIGN_CENTER, "Games")
+        for g in 0..GAME_COUNT {
+            draw_button(mut out, mut pen, button_rect(a, list_buttons_top(a), g), game_name(g))
+        }
+        draw_button(mut out, mut pen, button_rect(a, list_buttons_top(a), GAME_COUNT), "Back")
+    } else if a.screen == SCREEN_TITLE {
+        text(mut out, mut pen, mid, a.h * 0.3, std.f32.min(a.w * 0.11, 56.0), COLOR_TEXT, ALIGN_CENTER, game_title(a.current))
+        text(mut out, mut pen, mid, a.h * 0.3 + 52.0, 18.0, COLOR_DIM, ALIGN_CENTER, game_tagline(a.current))
+        if game_best(a) > 0 {
+            text(mut out, mut pen, mid, a.h * 0.3 + 90.0, 18.0, COLOR_DIM, ALIGN_CENTER, "Best ${game_best(a)}")
+        }
+        draw_button(mut out, mut pen, button_rect(a, title_buttons_top(a), 0), "Play")
+        draw_button(mut out, mut pen, button_rect(a, title_buttons_top(a), 1), "Home")
+    } else if a.screen == SCREEN_PLAY {
+        draw_game(mut out, mut pen, a)
+        draw_trail(mut out, mut pen, a)
+        draw_score(mut out, mut pen, a)
+        draw_pause_icon(mut out, mut pen, a)
+        draw_debug_button(mut out, mut pen, a)
+    } else if a.screen == SCREEN_PAUSED {
+        draw_game(mut out, mut pen, a)
+        draw_score(mut out, mut pen, a)
+        shade(mut out, mut pen, a)
+        text(mut out, mut pen, mid, a.h * 0.3, 44.0, COLOR_TEXT, ALIGN_CENTER, "Paused")
+        let top = pause_buttons_top(a)
+        draw_button(mut out, mut pen, button_rect(a, top, 0), "Resume")
+        draw_button(mut out, mut pen, button_rect(a, top, 1), "Retry")
+        draw_button(mut out, mut pen, button_rect(a, top, 2), "Quit to home")
+    } else if a.screen == SCREEN_DEBUG {
+        draw_game(mut out, mut pen, a)
+        shade(mut out, mut pen, a)
+        draw_debug(mut out, mut pen, a)
     } else {
-        draw_field(mut out, mut pen, g)
-        shade(mut out, mut pen, g)
-        text(mut out, mut pen, mid, g.h * 0.28, 44.0, COLOR_TEXT, ALIGN_CENTER, "Game over")
-        text(mut out, mut pen, mid, g.h * 0.28 + 60.0, 20.0, COLOR_DIM, ALIGN_CENTER, "Score")
-        text(mut out, mut pen, mid, g.h * 0.28 + 110.0, 56.0, COLOR_TEXT, ALIGN_CENTER, "${g.score}")
-        let top = over_buttons_top(g)
-        draw_button(mut out, mut pen, button_rect(g, top, 0), "Retry")
-        draw_button(mut out, mut pen, button_rect(g, top, 1), "Quit to menu")
+        draw_game(mut out, mut pen, a)
+        shade(mut out, mut pen, a)
+        text(mut out, mut pen, mid, a.h * 0.28, 44.0, COLOR_TEXT, ALIGN_CENTER, "Game over")
+        text(mut out, mut pen, mid, a.h * 0.28 + 60.0, 20.0, COLOR_DIM, ALIGN_CENTER, "Score")
+        text(mut out, mut pen, mid, a.h * 0.28 + 110.0, 56.0, COLOR_TEXT, ALIGN_CENTER, "${game_score(a)}")
+        text(mut out, mut pen, mid, a.h * 0.28 + 160.0, 18.0, COLOR_DIM, ALIGN_CENTER, "Best ${game_best(a)}")
+        let top = over_buttons_top(a)
+        draw_button(mut out, mut pen, button_rect(a, top, 0), "Retry")
+        draw_button(mut out, mut pen, button_rect(a, top, 1), "Quit to home")
     }
-    if g.reload_requested { reload(mut out, mut pen) }
+    if a.reload_requested { reload(mut out, mut pen) }
     pen.n
 }

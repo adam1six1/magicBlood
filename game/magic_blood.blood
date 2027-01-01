@@ -1,0 +1,218 @@
+/// Magic Blood, the first game in the collection: its own state, rules and tuning. Enemies live
+/// in `enemy.blood` and its debug values in `debug.blood`. The shared base (menus, touch
+/// drawing, pause, sounds, the debug menu's screen) is in `shell.blood`.
+namespace magicblood
+
+/// Seconds a grey enemy takes to fall from the ceiling to the floor.
+pub const GREY_FALL_SECONDS: f32 = 7.0
+/// Seconds a yellow enemy takes to fall from the ceiling to the floor.
+pub const YELLOW_FALL_SECONDS: f32 = 9.0
+/// Seconds between the pops of balloons that one stroke matched together.
+pub const STAGGER_SECONDS: f32 = 0.1
+/// How many semitones each pop in a staggered chain rises above the one before.
+pub const CHAIN_PITCH_SEMITONES: f32 = 1.0
+/// The play area's height divided by its width. It keeps this shape on every screen.
+pub const FIELD_RATIO: f32 = 1.5
+/// Room above the play area for the score and pause button, and below it, in CSS pixels.
+pub const HUD_TOP: f32 = 72.0
+pub const MARGIN_BOTTOM: f32 = 40.0
+pub const MARGIN_SIDE: f32 = 12.0
+/// The meter's full value.
+pub const METER_MAX: u64 = 50
+/// Seconds between new enemies at the start of a run.
+pub const SPAWN_SECONDS: f32 = 1.5
+/// Every `RAMP_SECONDS` the spawn interval is multiplied by `RAMP_MULTIPLIER` (never below
+/// `MIN_INTERVAL`).
+pub const RAMP_MULTIPLIER: f32 = 0.9
+pub const RAMP_SECONDS: f32 = 5.0
+/// Seconds a pop's ring stays on screen.
+pub const POP_SECONDS: f32 = 0.3
+
+pub const COLOR_HLINE_CIRCLE: u64 = 0x2ec4b6ff
+pub const COLOR_V_CIRCLE: u64 = 0xf2b84bff
+pub const COLOR_VLINE_CIRCLE: u64 = 0xff6f61ff
+pub const COLOR_CARET_CIRCLE: u64 = 0x9b7ff2ff
+pub const COLOR_GLYPH: u64 = 0xffffffff
+pub const COLOR_BOUND: u64 = 0x3d4157ff
+
+/// Where Magic Blood's debug values and best score are saved on the device. The debug key is
+/// the one the app used before it became a collection, so saved values carry over.
+pub const MB_DEBUG_KEY: str = "magicblood.debug"
+pub const MB_BEST_KEY: str = "magicblood.best"
+
+@derive(Copy, Eq, Show)
+pub struct Pop { x: f32, y: f32, age: f32, color: u64 }
+
+pub struct MagicBlood {
+    /// The screen size in CSS pixels, for laying out the play area.
+    w: f32 = 390.0
+    h: f32 = 844.0
+    enemies: Vec<Enemy> = []
+    balloons: Vec<Balloon> = []
+    next_enemy_id: u64 = 1
+    pops: Vec<Pop> = []
+    /// Enemies killed this run.
+    score: u64 = 0
+    /// The highest score on this device; the page saves it.
+    best: u64 = 0
+    best_dirty: bool = false
+    /// The run ended: a square reached the floor with a balloon attached.
+    over: bool = false
+    /// The meter under the floor, 0 to `METER_MAX` (see `meter_gain`); nothing spends it yet.
+    meter: u64 = 0
+    /// Pops in the latest step, for the sound, and the pitch of each (1.0 = normal).
+    pops_this_step: u64 = 0
+    pop_pitches: Vec<f32> = []
+    /// Dead enemies that hit the floor in the latest step, for the thud.
+    thuds_this_step: u64 = 0
+    spawn_timer: f32 = 0.0
+    rng: u64 = 0x9e3779b97f4a7c15
+    /// Debug-menu tuning (see `debug.blood`); the page saves it on the device.
+    spawn_interval: f32 = SPAWN_SECONDS
+    ramp_multiplier: f32 = RAMP_MULTIPLIER
+    ramp_every: f32 = RAMP_SECONDS
+    grey_fall_time: f32 = GREY_FALL_SECONDS
+    yellow_fall_time: f32 = YELLOW_FALL_SECONDS
+    /// The debug values changed; the next frame asks the page to save them.
+    settings_dirty: bool = false
+    /// The spawn interval in force during this run, after ramp steps.
+    current_interval: f32 = SPAWN_SECONDS
+    ramp_timer: f32 = 0.0
+}
+
+pub fn MagicBlood.new(w: f32, h: f32, seed: u64) -> MagicBlood {
+    MagicBlood { w: w, h: h, rng: seed | 1 }
+}
+
+// ── Randomness ────────────────────────────────────────────────────────────────────────────────
+
+@overflow(wrap)
+pub fn next_u64(mut g: MagicBlood) -> u64 {
+    let x = g.rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    g.rng = x
+    x
+}
+
+/// A number in `0.0..1.0`.
+pub fn next_unit(mut g: MagicBlood) -> f32 {
+    (next_u64(mut g) >> 40).to_f32() / 16777216.0
+}
+
+// ── Layout ────────────────────────────────────────────────────────────────────────────────────
+
+/// The play area on screen: the ceiling is its top edge and the floor its bottom edge. It keeps
+/// the same shape on every screen, centered, with empty margins on taller (or wider) screens.
+pub fn field(g: MagicBlood) -> Rect {
+    let avail_w = std.f32.max(g.w - 2.0 * MARGIN_SIDE, 50.0)
+    let avail_h = std.f32.max(g.h - HUD_TOP - MARGIN_BOTTOM, 50.0)
+    let fw = std.f32.min(avail_w, avail_h / FIELD_RATIO)
+    let fh = fw * FIELD_RATIO
+    Rect { x: (g.w - fw) * 0.5, y: HUD_TOP + (avail_h - fh) * 0.5, w: fw, h: fh }
+}
+
+/// A play-area point on screen.
+pub fn on_screen(f: Rect, x: f32, y: f32) -> Pt {
+    Pt { x: f.x + x * f.w, y: f.y + y * f.w }
+}
+
+/// Each symbol's color: the balloon showing it takes it, and so does a stroke that matches it.
+pub fn glyph_color(glyph: u64) -> u64 {
+    if glyph == GLYPH_HLINE {
+        COLOR_HLINE_CIRCLE
+    } else if glyph == GLYPH_VLINE {
+        COLOR_VLINE_CIRCLE
+    } else if glyph == GLYPH_CARET {
+        COLOR_CARET_CIRCLE
+    } else {
+        COLOR_V_CIRCLE
+    }
+}
+
+/// The pitch of the `n`th pop in a chain (0 = first): `CHAIN_PITCH_SEMITONES` higher each time.
+pub fn chain_pitch(n: u64) -> f32 {
+    std.f32.exp2(n.to_f32() * CHAIN_PITCH_SEMITONES / 12.0)
+}
+
+/// What killing `n` enemies with one stroke adds to the meter: `n` squared (1 gives 1, 2 give 4,
+/// 3 give 9, 4 give 16).
+pub fn meter_gain(n: u64) -> u64 {
+    let m = std.num.min(n, 100)
+    m * m
+}
+
+/// Adds to the meter, keeping it at most `METER_MAX` (the rest is lost).
+pub fn fill_meter(mut g: MagicBlood, amount: u64) {
+    g.meter = std.num.min(g.meter + amount, METER_MAX)
+}
+
+// ── Flow ──────────────────────────────────────────────────────────────────────────────────────
+
+/// Clears the field and starts a fresh run.
+pub fn start_run(mut g: MagicBlood) {
+    clear_run(mut g)
+    g.score = 0
+    g.meter = 0
+    g.over = false
+    g.spawn_timer = 0.0
+    g.current_interval = g.spawn_interval
+    g.ramp_timer = 0.0
+}
+
+/// Empties the field (on quitting).
+pub fn clear_run(mut g: MagicBlood) {
+    g.enemies.clear()
+    g.balloons.clear()
+    g.pops.clear()
+    g.pops_this_step = 0
+    g.pop_pitches.clear()
+    g.thuds_this_step = 0
+}
+
+/// The run ended: keeps the best score.
+pub fn finish_run(mut g: MagicBlood) {
+    g.over = true
+    if g.score > g.best {
+        g.best = g.score
+        g.best_dirty = true
+    }
+}
+
+/// Moves the run on by `dt` seconds. Does nothing once the run is over.
+pub fn step(mut g: MagicBlood, dt_in: f32) {
+    // A long gap (a hidden tab, a slow frame) never skips the player past an enemy.
+    let dt = std.f32.clamp(dt_in, 0.0, 0.05)
+    g.pops_this_step = 0
+    g.thuds_this_step = 0
+    g.pop_pitches.clear()
+    let aged: Vec<Pop> = []
+    for p in g.pops {
+        if p.age + dt < POP_SECONDS { aged.push(Pop { age: p.age + dt, ..p }) }
+    }
+    g.pops = aged
+    if g.over { return }
+
+    g.spawn_timer -= dt
+    if g.spawn_timer <= 0.0 {
+        spawn(mut g)
+        g.spawn_timer += g.current_interval
+    }
+    g.ramp_timer += dt
+    if g.ramp_timer >= g.ramp_every {
+        g.ramp_timer -= g.ramp_every
+        g.current_interval = std.f32.max(g.current_interval * g.ramp_multiplier, MIN_INTERVAL)
+    }
+    if step_enemies(mut g, dt) { finish_run(mut g) }
+}
+
+/// Reads a saved value back (see `MB_DEBUG_KEY`, `MB_BEST_KEY`).
+pub fn load_saved(mut g: MagicBlood, key: str, value: str) {
+    if key == MB_DEBUG_KEY {
+        load_settings(mut g, value)
+        g.settings_dirty = false
+    } else if key == MB_BEST_KEY {
+        g.best = std.num.parse_u64(value.trim()) ?? 0
+    }
+}

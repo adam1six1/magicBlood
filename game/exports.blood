@@ -1,4 +1,4 @@
-/// The page-facing entry points. The page holds one game handle and calls these; there are no
+/// The page-facing entry points. The page holds one app handle and calls these; there are no
 /// imports, so the module runs with an empty import object.
 ///
 /// Pointer kinds for `mb_pointer`: 0 down, 1 move, 2 up, 3 cancel.
@@ -11,8 +11,8 @@ priv fn spread_seed(seed: u32) -> u64 {
 
 @export("mb_new")
 pub fn mb_new(w: f32, h: f32, seed: u32) -> u64 {
-    let g = Game.new(w, h, spread_seed(seed))
-    match std.hot.try_box_new(move g) {
+    let a = App.new(w, h, spread_seed(seed))
+    match std.hot.try_box_new(move a) {
         .Ok(handle) => handle,
         .Err(_) => 0,
     }
@@ -20,47 +20,62 @@ pub fn mb_new(w: f32, h: f32, seed: u32) -> u64 {
 
 @export("mb_resize")
 pub fn mb_resize(handle: u64, w: f32, h: f32) {
-    let _ = std.hot.try_with_box_mut(handle) { mut g: Game => resize(mut g, w, h) }
+    let _ = std.hot.try_with_box_mut(handle) { mut a: App => resize(mut a, w, h) }
 }
 
 @export("mb_pointer")
 pub fn mb_pointer(handle: u64, kind: u32, x: f32, y: f32) {
     let p = Pt { x: x, y: y }
-    let _ = std.hot.try_with_box_mut(handle) { mut g: Game =>
+    let _ = std.hot.try_with_box_mut(handle) { mut a: App =>
         if kind == 0 {
-            pointer_down(mut g, p)
+            pointer_down(mut a, p)
         } else if kind == 1 {
-            pointer_move(mut g, p)
+            pointer_move(mut a, p)
         } else if kind == 2 {
-            pointer_up(mut g, p)
+            pointer_up(mut a, p)
         } else {
-            pointer_cancel(mut g)
+            pointer_cancel(mut a)
         }
     }
 }
 
-/// Tells the game which build is running (UTF-8 text), for the main menu.
+/// Tells the app which build is running (UTF-8 text), for the home screen.
 @export("mb_set_build")
 pub fn mb_set_build(handle: u64, label: [u8]) {
     let text = std.text.from_utf8_slice(label) ?? ""
-    let _ = std.hot.try_with_box_mut(handle) { mut g: Game => g.build = text.clone() }
+    let _ = std.hot.try_with_box_mut(handle) { mut a: App => a.build = text.clone() }
+}
+
+/// The page was opened with a game's own link (`?game=<slug>`): opens that game's start screen.
+@export("mb_open")
+pub fn mb_open(handle: u64, slug: [u8]) {
+    let name = std.text.from_utf8_slice(slug) ?? ""
+    let _ = std.hot.try_with_box_mut(handle) { mut a: App => open_link(mut a, name) }
 }
 
 /// The player typed `text` (UTF-8) into debug field `row`. Bad text is ignored.
 @export("mb_type")
 pub fn mb_type(handle: u64, row: u32, text: [u8]) {
     let typed = std.text.from_utf8_slice(text) ?? ""
-    let _ = std.hot.try_with_box_mut(handle) { mut g: Game => type_row(mut g, row.to_u64(), typed) }
+    let _ = std.hot.try_with_box_mut(handle) { mut a: App => debug_type(mut a, row.to_u64(), typed) }
 }
 
-/// Debug values the page saved on an earlier visit (the text `settings_text` makes).
-@export("mb_load_settings")
-pub fn mb_load_settings(handle: u64, text: [u8]) {
-    let saved = std.text.from_utf8_slice(text) ?? ""
-    let _ = std.hot.try_with_box_mut(handle) { mut g: Game =>
-        load_settings(mut g, saved)
-        g.settings_dirty = false
-    }
+/// Writes every key the games save on the device into `out`, one per line, and returns the
+/// length. The page looks each one up and hands it back with `mb_load`.
+@export("mb_storage_keys")
+pub fn mb_storage_keys(mut out: [u8]) -> u32 {
+    let keys = storage_keys()
+    if keys.len() > out.len() { return 0 }
+    for i in 0..keys.len() { out[i] = keys.byte(i) }
+    keys.len().to_u32()
+}
+
+/// A value the page saved on an earlier visit under `key`.
+@export("mb_load")
+pub fn mb_load(handle: u64, key: [u8], value: [u8]) {
+    let k = std.text.from_utf8_slice(key) ?? ""
+    let v = std.text.from_utf8_slice(value) ?? ""
+    let _ = std.hot.try_with_box_mut(handle) { mut a: App => load(mut a, k, v) }
 }
 
 /// Text waiting to go on the clipboard: writes it into `out`, clears it and returns its length
@@ -68,30 +83,31 @@ pub fn mb_load_settings(handle: u64, text: [u8]) {
 /// as the player's own action.
 @export("mb_take_clipboard")
 pub fn mb_take_clipboard(handle: u64, mut out: [u8]) -> u32 {
-    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
-    let len = g.clipboard.len()
+    let .Some(a) = std.hot.try_box_take<App>(handle) else { return 0 }
+    let len = a.clipboard.len()
     let n = if len <= out.len() { len } else { 0 }
-    for i in 0..n { out[i] = g.clipboard.byte(i) }
-    g.clipboard = ""
-    let _ = std.hot.try_box_put(handle, move g)
+    for i in 0..n { out[i] = a.clipboard.byte(i) }
+    a.clipboard = ""
+    let _ = std.hot.try_box_put(handle, move a)
     n.to_u32()
 }
 
 @export("mb_hidden")
 pub fn mb_hidden(handle: u64) {
-    let _ = std.hot.try_with_box_mut(handle) { mut g: Game => auto_pause(mut g) }
+    let _ = std.hot.try_with_box_mut(handle) { mut a: App => auto_pause(mut a) }
 }
 
-/// Advances the game by `dt` seconds and writes the frame's draw list into `out`.
+/// Advances everything by `dt` seconds and writes the frame's draw list into `out`.
 /// Returns the number of bytes written.
 @export("mb_frame")
 pub fn mb_frame(handle: u64, dt: f32, mut out: [u8]) -> u32 {
-    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
-    step(mut g, dt)
-    let used = render(mut out, g)
-    g.clicks_pending = 0
-    g.settings_dirty = false
-    let _ = std.hot.try_box_put(handle, move g)
+    let .Some(a) = std.hot.try_box_take<App>(handle) else { return 0 }
+    tick(mut a, dt)
+    let used = render(mut out, a)
+    a.clicks_pending = 0
+    a.magic_blood.settings_dirty = false
+    a.magic_blood.best_dirty = false
+    let _ = std.hot.try_box_put(handle, move a)
     used.to_u32()
 }
 
@@ -117,9 +133,11 @@ pub fn root(flag: u32) -> u32 {
         mb_hidden(h)
         let label: [u8; 1] = [0x61u8]
         mb_set_build(h, label)
+        mb_open(h, label)
         mb_type(h, 0, label)
-        mb_load_settings(h, label)
+        mb_load(h, label, label)
         let buf: [u8; 4] = [0u8, 0u8, 0u8, 0u8]
+        let _ = mb_storage_keys(mut buf)
         let _ = mb_take_clipboard(h, mut buf)
         let _ = mb_frame(h, 0.016, mut buf)
         let samples: [f32; 4] = [0.0, 0.0, 0.0, 0.0]

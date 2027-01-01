@@ -3,6 +3,7 @@
 // same pointer events a phone sends. It catches load errors, traps and broken draw lists; it can't
 // tell you how the game feels. Run: node tools/headless_check.mjs
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -72,6 +73,9 @@ class FakeAudioContext {
 }
 Math.random = () => 0.37; // the page seeds the game from this; keep runs the same
 const storage = new Map();
+// Values saved on an earlier visit, under the keys the game has always used.
+storage.set('magicblood.debug', 'Ramp Every: 6\n');
+storage.set('magicblood.best', '2');
 globalThis.localStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) };
 let clipboardText = null;
 Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async (t) => { clipboardText = t; } } }, configurable: true });
@@ -84,7 +88,7 @@ globalThis.fetch = async () => {
 };
 
 let reloadedTo = null;
-globalThis.location = { pathname: '/magicBlood/', replace(url) { reloadedTo = url; } };
+globalThis.location = { pathname: '/magicBlood/', search: '', replace(url) { reloadedTo = url; } };
 let now = 0;
 function runFrames(seconds) {
   const end = now + seconds * 1000;
@@ -137,9 +141,15 @@ if (errorText) throw new Error(errorText);
 console.log(`ok  loaded in ${(performance.now() - t0).toFixed(1)} ms`);
 
 runFrames(0.1);
-expectText('main menu', 'MAGIC BLOOD');
-const playY = H * 0.55 + 29;
-tap(W / 2, playY);
+expectText('home screen', 'Play');
+expectText('home screen', 'Refresh');
+expectText('build label', 'Build dev');
+tap(W / 2, H * 0.45 + 29);
+expectText('game list', 'Magic Blood');
+tap(W / 2, H * 0.3 + 29);
+expectText('Magic Blood start screen', 'MAGIC BLOOD');
+expectText('saved best score', 'Best 2');
+tap(W / 2, H * 0.55 + 29);
 runFrames(2);
 const discs = () => {
   let n = 0;
@@ -167,6 +177,8 @@ tap(276, 36);
 expectText('debug menu', 'Grey Fall Time');
 if (inputs.length !== 5 || inputs.some((i) => i.style.display !== 'block')) throw new Error(`expected 5 shown fields, got ${inputs.length}`);
 console.log(`ok  debug fields: ${inputs.map((i) => i.value).join(', ')}`);
+if (inputs[2].value !== '6') throw new Error(`saved Ramp Every did not load: ${inputs[2].value}`);
+console.log('ok  debug values saved on an earlier visit came back');
 const fall = inputs[3]; // Grey Fall Time
 document.activeElement = fall; fall.value = '12.5'; fall.blur();
 runFrames(0.05);
@@ -196,18 +208,33 @@ runFrames(12);
 const per = (performance.now() - t1) / (12 * 60);
 expectText('game over after circles reach the bottom', 'Game over');
 console.log(`ok  average frame (wasm + fake canvas) ${per.toFixed(3)} ms`);
-tap(W / 2, H * 0.52 + 29);
+expectText('best score on game over', `Best ${Math.max(2, score)}`);
+tap(W / 2, H * 0.55 + 29);
 runFrames(0.2);
 tap(W - 36, 36);
 tap(W / 2, H * 0.42 + 74 * 2 + 29);
-expectText('quit to menu', 'Play');
-expectText('build label', 'Build dev');
-expectText('refresh button', 'Refresh');
-tap(W / 2, H * 0.55 + 74 + 29);
+expectText('quit to home', 'Play');
+expectText('quit to home', 'Refresh');
+tap(W / 2, H * 0.45 + 74 + 29);
 if (!(storage.get('magicblood.debug') || '').includes('Grey Fall Time: 7\n')) throw new Error(`Refresh did not reset saved values: ${storage.get('magicblood.debug')}`);
 console.log('ok  Refresh reset the saved debug values');
 if (!reloadedTo || !reloadedTo.startsWith('/magicBlood/?fresh=')) throw new Error(`Refresh did not reload: ${reloadedTo}`);
 console.log(`ok  Refresh reloads ${reloadedTo}`);
 if (clicksPlayed < 6) throw new Error(`expected a click for each button press, heard ${clicksPlayed}`);
 console.log(`ok  ${clicksPlayed} button clicks`);
+
+// A game's own link opens straight to its start screen. Node keeps one copy of a script per file,
+// so a fresh copy of the page runs from a second file.
+frames = [];
+reloadedTo = null;
+location.search = '?game=magic-blood';
+const second = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'magicblood-')), 'magicblood.js');
+fs.copyFileSync(path.join(web, 'magicblood.js'), second);
+await import(pathToFileURL(second).href);
+for (let waited = 0; frames.length === 0 && !errorText; waited += 10) {
+  if (waited > 10000) throw new Error(`the linked page never asked for a frame (${errorText})`);
+  await new Promise((r) => setTimeout(r, 10));
+}
+runFrames(0.1);
+expectText('game link opens Magic Blood', 'MAGIC BLOOD');
 console.log('all headless checks passed');

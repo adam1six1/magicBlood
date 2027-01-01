@@ -16,8 +16,8 @@
 ///   9 RELOAD       reload the page from the server, skipping cached copies
 ///  10 FIELD        row x y w h byte_count bytes... (padded): a number field the player can type
 ///                  into, showing `bytes`; the page sends what they type back with `mb_type`
-///  11 SAVE         byte_count bytes... (padded): save this text on the device; the page hands it
-///                  back with `mb_load_settings` on the next visit
+///  11 SAVE         key_count key... (padded) byte_count bytes... (padded): save this text on the
+///                  device under `key`; the page hands it back with `mb_load` on the next visit
 namespace magicblood
 
 pub const OP_CLEAR: u64 = 1
@@ -181,11 +181,19 @@ pub fn number_field(mut out: [u8], mut pen: Pen, row: u64, b: Rect, s: str) {
     pen.n = pen.n + len + pad
 }
 
-pub fn save(mut out: [u8], mut pen: Pen, s: str) {
+pub fn save(mut out: [u8], mut pen: Pen, key: str, s: str) {
+    let kpad = (4 - key.len() % 4) % 4
+    let pad = (4 - s.len() % 4) % 4
+    if !fits(out, mut pen, 3 + (key.len() + kpad + s.len() + pad) / 4) { return }
+    word(mut out, mut pen, OP_SAVE)
+    put_str(mut out, mut pen, key)
+    put_str(mut out, mut pen, s)
+}
+
+/// A length word, then the bytes, padded to a 4-byte boundary.
+priv fn put_str(mut out: [u8], mut pen: Pen, s: str) {
     let len = s.len()
     let pad = (4 - len % 4) % 4
-    if !fits(out, mut pen, 2 + (len + pad) / 4) { return }
-    word(mut out, mut pen, OP_SAVE)
     word(mut out, mut pen, len)
     for i in 0..len {
         out[pen.n + i] = s.byte(i)

@@ -1,33 +1,42 @@
 namespace magicblood
 
-priv fn tap(mut g: Game, p: Pt) {
-    pointer_down(mut g, p)
-    pointer_up(mut g, p)
+priv fn tap(mut a: App, p: Pt) {
+    pointer_down(mut a, p)
+    pointer_up(mut a, p)
 }
 
 priv fn center(r: Rect) -> Pt {
     Pt { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 }
 }
 
-priv fn swipe(mut g: Game, a: Pt, b: Pt) {
-    pointer_down(mut g, a)
+priv fn swipe(mut a: App, p: Pt, q: Pt) {
+    pointer_down(mut a, p)
     for i in 1..21 {
         let t = i.to_f32() / 20.0
-        pointer_move(mut g, Pt { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+        pointer_move(mut a, Pt { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t })
     }
-    pointer_up(mut g, b)
+    pointer_up(mut a, q)
 }
 
-/// A run with no spawning, so tests place their own enemies.
-priv fn quiet_run() -> Game {
-    let g = Game.new(390.0, 844.0, 7)
+/// A Magic Blood run with no spawning, so tests place their own enemies.
+priv fn quiet_run() -> MagicBlood {
+    let g = MagicBlood.new(390.0, 844.0, 7)
     start_run(mut g)
     g.spawn_timer = 100000.0
     g
 }
 
+/// The app in the middle of a quiet Magic Blood run.
+priv fn quiet_app() -> App {
+    let a = App.new(390.0, 844.0, 7)
+    start_game(mut a)
+    a.magic_blood.spawn_timer = 100000.0
+    a.clicks_pending = 0
+    a
+}
+
 /// Puts an enemy with these balloons at `x`, its square at `y`.
-priv fn place(mut g: Game, kind: u64, x: f32, y: f32, glyphs: [u64]) -> u64 {
+priv fn place(mut g: MagicBlood, kind: u64, x: f32, y: f32, glyphs: [u64]) -> u64 {
     let id = add_enemy(mut g, kind, x, glyphs)
     for e in mut g.enemies {
         if e.id == id { e.y = y }
@@ -35,30 +44,297 @@ priv fn place(mut g: Game, kind: u64, x: f32, y: f32, glyphs: [u64]) -> u64 {
     id
 }
 
-priv fn run_for(mut g: Game, seconds: f32) {
+priv fn run_for(mut g: MagicBlood, seconds: f32) {
     let steps = (seconds / 0.05).to_u64()
     for _ in 0..steps { step(mut g, 0.05) }
 }
 
-test "Play starts a run" {
-    let g = Game.new(390.0, 844.0, 7)
-    assert g.screen == SCREEN_MENU
-    tap(mut g, center(button_rect(g, menu_buttons_top(g), 0)))
-    assert g.screen == SCREEN_PLAY
-    assert g.score == 0
+priv fn tick_for(mut a: App, seconds: f32) {
+    let steps = (seconds / 0.05).to_u64()
+    for _ in 0..steps { tick(mut a, 0.05) }
+}
+
+/// Home → Play → the game list → Magic Blood → its start screen.
+priv fn open_magic_blood(mut a: App) {
+    tap(mut a, center(button_rect(a, home_buttons_top(a), 0)))
+    tap(mut a, center(button_rect(a, list_buttons_top(a), GAME_MAGIC_BLOOD)))
+}
+
+// ── The collection ────────────────────────────────────────────────────────────────────────────
+
+test "the app opens on the home screen; Play lists the games" {
+    let a = App.new(390.0, 844.0, 7)
+    assert a.screen == SCREEN_HOME
+    tap(mut a, center(button_rect(a, home_buttons_top(a), 0)))
+    assert a.screen == SCREEN_LIST
+    assert GAME_COUNT == 1
+    assert game_name(GAME_MAGIC_BLOOD) == "Magic Blood"
+    tap(mut a, center(button_rect(a, list_buttons_top(a), GAME_COUNT)))
+    assert a.screen == SCREEN_HOME
+}
+
+test "picking Magic Blood opens its start screen, and Play starts a run" {
+    let a = App.new(390.0, 844.0, 7)
+    open_magic_blood(mut a)
+    assert a.screen == SCREEN_TITLE
+    assert a.current == GAME_MAGIC_BLOOD
+    tap(mut a, center(button_rect(a, title_buttons_top(a), 0)))
+    assert a.screen == SCREEN_PLAY
+    assert game_score(a) == 0
+    tick(mut a, 0.02)
+    assert !a.magic_blood.enemies.is_empty()
+}
+
+test "the start screen's Home button goes back home" {
+    let a = App.new(390.0, 844.0, 7)
+    open_magic_blood(mut a)
+    tap(mut a, center(button_rect(a, title_buttons_top(a), 1)))
+    assert a.screen == SCREEN_HOME
+}
+
+test "a game's own link opens its start screen; an unknown link is ignored" {
+    let a = App.new(390.0, 844.0, 7)
+    open_link(mut a, "nothing")
+    assert a.screen == SCREEN_HOME
+    open_link(mut a, game_slug(GAME_MAGIC_BLOOD))
+    assert a.screen == SCREEN_TITLE
+    assert game_slug(GAME_MAGIC_BLOOD) == "magic-blood"
+}
+
+test "pause, resume, retry and quit to home" {
+    let a = quiet_app()
+    a.magic_blood.score = 5
+    tap(mut a, center(pause_rect(a)))
+    assert a.screen == SCREEN_PAUSED
+    tap(mut a, center(button_rect(a, pause_buttons_top(a), 0)))
+    assert a.screen == SCREEN_PLAY
+    tap(mut a, center(pause_rect(a)))
+    tap(mut a, center(button_rect(a, pause_buttons_top(a), 1)))
+    assert a.screen == SCREEN_PLAY
+    assert game_score(a) == 0
+    tap(mut a, center(pause_rect(a)))
+    tap(mut a, center(button_rect(a, pause_buttons_top(a), 2)))
+    assert a.screen == SCREEN_HOME
+    assert a.magic_blood.enemies.is_empty()
+}
+
+test "losing shows game over, which offers retry and quit to home" {
+    let a = quiet_app()
+    let glyphs: [u64; 1] = [GLYPH_V]
+    let _ = place(mut a.magic_blood, KIND_GREY, 0.5, FIELD_RATIO - SQUARE * 0.5 - 0.001, glyphs)
+    tick_for(mut a, 0.2)
+    assert a.screen == SCREEN_OVER
+    tap(mut a, center(button_rect(a, over_buttons_top(a), 0)))
+    assert a.screen == SCREEN_PLAY
+    assert !a.magic_blood.over
+    a.magic_blood.spawn_timer = 100000.0
+    let _ = place(mut a.magic_blood, KIND_GREY, 0.5, FIELD_RATIO - SQUARE * 0.5 - 0.001, glyphs)
+    tick_for(mut a, 0.2)
+    assert a.screen == SCREEN_OVER
+    tap(mut a, center(button_rect(a, over_buttons_top(a), 1)))
+    assert a.screen == SCREEN_HOME
+}
+
+test "the best score is kept, saved and shown" {
+    let a = quiet_app()
+    a.magic_blood.score = 3
+    let glyphs: [u64; 1] = [GLYPH_V]
+    let _ = place(mut a.magic_blood, KIND_GREY, 0.5, FIELD_RATIO - SQUARE * 0.5 - 0.001, glyphs)
+    tick_for(mut a, 0.2)
+    assert a.screen == SCREEN_OVER
+    assert game_best(a) == 3
+    assert a.magic_blood.best_dirty
+    let buf: [u8; 32768] = [0u8; 32768]
+    let n = render(mut buf, a)
+    assert has_save(buf, n, MB_BEST_KEY, "3")
+    // A lower score leaves the best alone.
+    a.magic_blood.best_dirty = false
+    start_game(mut a)
+    a.magic_blood.spawn_timer = 100000.0
+    a.magic_blood.score = 1
+    let _ = place(mut a.magic_blood, KIND_GREY, 0.5, FIELD_RATIO - SQUARE * 0.5 - 0.001, glyphs)
+    tick_for(mut a, 0.2)
+    assert game_best(a) == 3
+    assert !a.magic_blood.best_dirty
+}
+
+test "saved values come back by key, and the debug key is the one used before" {
+    assert MB_DEBUG_KEY == "magicblood.debug"
+    assert storage_keys() == "magicblood.debug\nmagicblood.best"
+    let a = App.new(390.0, 844.0, 7)
+    load(mut a, MB_BEST_KEY, "42")
+    load(mut a, MB_DEBUG_KEY, "Grey Fall Time: 6\nRamp Every: 12")
+    load(mut a, "other.key", "Grey Fall Time: 2")
+    assert game_best(a) == 42
+    assert row_text(a.magic_blood, ROW_GREY_FALL) == "6"
+    assert row_text(a.magic_blood, ROW_RAMP_EVERY) == "12"
+    assert !a.magic_blood.settings_dirty
+    load(mut a, MB_BEST_KEY, "junk")
+    assert game_best(a) == 0
+}
+
+test "nothing moves while paused" {
+    let a = App.new(390.0, 844.0, 7)
+    start_game(mut a)
+    tick(mut a, 0.02)
+    let y = a.magic_blood.enemies[0].y
+    press_button(mut a, BUTTON_PAUSE)
+    tick(mut a, 0.05)
+    assert a.magic_blood.enemies[0].y == y
+}
+
+test "hiding the page pauses a run" {
+    let a = quiet_app()
+    auto_pause(mut a)
+    assert a.screen == SCREEN_PAUSED
+}
+
+test "a frame fits in a small buffer and stops cleanly when full" {
+    let a = App.new(390.0, 844.0, 7)
+    let big: [u8; 8192] = [0u8; 8192]
+    assert render(mut big, a) > 0
+    start_game(mut a)
+    tick(mut a, 0.02)
+    let small: [u8; 16] = [0u8; 16]
+    assert render(mut small, a) <= 16
 }
 
 test "a stroke pops every matching balloon on screen" {
-    let g = quiet_run()
+    let a = quiet_app()
     let one: [u64; 2] = [GLYPH_HLINE, GLYPH_V]
     let two: [u64; 1] = [GLYPH_HLINE]
-    let a = place(mut g, KIND_GREY, 0.3, 0.6, one)
-    let b = place(mut g, KIND_GREY, 0.7, 0.8, two)
-    swipe(mut g, Pt { x: 60.0, y: 700.0 }, Pt { x: 300.0, y: 705.0 })
-    run_for(mut g, 0.3)
-    assert balloons_left(g, a) == 1
-    assert balloons_left(g, b) == 0
+    let p = place(mut a.magic_blood, KIND_GREY, 0.3, 0.6, one)
+    let q = place(mut a.magic_blood, KIND_GREY, 0.7, 0.8, two)
+    swipe(mut a, Pt { x: 60.0, y: 700.0 }, Pt { x: 300.0, y: 705.0 })
+    tick_for(mut a, 0.3)
+    assert balloons_left(a.magic_blood, p) == 1
+    assert balloons_left(a.magic_blood, q) == 0
 }
+
+test "a released stroke takes its symbol's color and fades out" {
+    let a = quiet_app()
+    swipe(mut a, Pt { x: 60.0, y: 600.0 }, Pt { x: 300.0, y: 610.0 })
+    assert a.fading.len() > 2
+    assert a.fade_color == COLOR_HLINE_CIRCLE
+    for _ in 0..4 { tick(mut a, 0.05) }
+    assert !a.fading.is_empty()
+    for _ in 0..4 { tick(mut a, 0.05) }
+    assert a.fading.is_empty()
+}
+
+test "a stroke that is no symbol fades in the normal color" {
+    let a = quiet_app()
+    pointer_down(mut a, Pt { x: 100.0, y: 300.0 })
+    for i in 0..41 {
+        let t = i.to_f32() / 40.0 * std.f32.TAU
+        pointer_move(mut a, Pt { x: 150.0 + 60.0 * std.f32.cos(t), y: 300.0 + 60.0 * std.f32.sin(t) })
+    }
+    pointer_up(mut a, Pt { x: 210.0, y: 300.0 })
+    assert a.fade_color == COLOR_TRAIL
+}
+
+test "each pop and each landing asks for its sound" {
+    let a = quiet_app()
+    let glyphs: [u64; 1] = [GLYPH_V]
+    let _ = place(mut a.magic_blood, KIND_GREY, 0.5, FIELD_RATIO - SQUARE * 0.5 - 0.001, glyphs)
+    pop_all(mut a.magic_blood, GLYPH_V)
+    tick(mut a, 0.01)
+    let buf: [u8; 16384] = [0u8; 16384]
+    let _ = render(mut buf, a)
+    assert buf[8] == 8
+    assert buf[12] == SOUND_POP.to_u8()
+    let thuds = loop (t: u64 = 0, n: u64 = 0) {
+        if t > 40 { break n }
+        tick(mut a, 0.05)
+        continue(t + 1, n + a.magic_blood.thuds_this_step)
+    }
+    assert thuds == 1
+}
+
+test "every button press asks for a click; a miss is silent" {
+    let a = App.new(390.0, 844.0, 7)
+    tap(mut a, center(button_rect(a, home_buttons_top(a), 0)))
+    assert a.clicks_pending == 1
+    a.clicks_pending = 0
+    tap(mut a, Pt { x: 200.0, y: 30.0 })
+    assert a.clicks_pending == 0
+}
+
+test "Debug sits beside the pause button, pauses the run and Back resumes it" {
+    let a = App.new(390.0, 844.0, 7)
+    assert button_at(a, center(debug_button_rect(a))) == BUTTON_NONE
+    start_game(mut a)
+    tick(mut a, 0.05)
+    tap(mut a, center(debug_button_rect(a)))
+    assert a.screen == SCREEN_DEBUG
+    let y = a.magic_blood.enemies[0].y
+    tick(mut a, 0.05)
+    assert a.magic_blood.enemies[0].y == y
+    tap(mut a, center(back_rect(a)))
+    assert a.screen == SCREEN_PLAY
+}
+
+test "changing a value asks the page to save; Copy fills the clipboard" {
+    let a = quiet_app()
+    press_button(mut a, BUTTON_DEBUG)
+    debug_type(mut a, ROW_RAMP_EVERY, "20")
+    assert a.magic_blood.settings_dirty
+    let buf: [u8; 32768] = [0u8; 32768]
+    let n = render(mut buf, a)
+    assert has_save(buf, n, MB_DEBUG_KEY, settings_text(a.magic_blood))
+    tap(mut a, center(copy_rect(a)))
+    assert a.clipboard == settings_text(a.magic_blood)
+    assert a.copied_timer > 0.0
+}
+
+test "Refresh resets the debug values and reloads" {
+    let a = App.new(390.0, 844.0, 7)
+    debug_type(mut a, ROW_GREY_FALL, "3")
+    a.magic_blood.settings_dirty = false
+    tap(mut a, center(button_rect(a, home_buttons_top(a), 1)))
+    assert a.reload_requested
+    assert row_text(a.magic_blood, ROW_GREY_FALL) == "7"
+    assert a.magic_blood.settings_dirty
+}
+
+test "the debug screen asks the page for five number fields" {
+    let a = quiet_app()
+    press_button(mut a, BUTTON_DEBUG)
+    a.clicks_pending = 0
+    let buf: [u8; 32768] = [0u8; 32768]
+    let n = render(mut buf, a)
+    let fields: u64 = 0
+    let i: u64 = 0
+    while i + 4 <= n {
+        if buf[i].to_u64() == OP_FIELD { fields += 1 }
+        i = i + 4 * words_of(buf, i, n)
+    }
+    assert fields == 5
+    assert back_rect(a).y + back_rect(a).h <= 844.0
+}
+
+test "balloons draw after every square" {
+    let a = quiet_app()
+    let glyphs: [u64; 2] = [GLYPH_V, GLYPH_HLINE]
+    let _ = place(mut a.magic_blood, KIND_GREY, 0.3, 0.6, glyphs)
+    let _ = place(mut a.magic_blood, KIND_YELLOW, 0.4, 0.5, glyphs)
+    let buf: [u8; 32768] = [0u8; 32768]
+    let n = render(mut buf, a)
+    // Walk the draw list: the last square (BOX) must come before the first balloon (DISC).
+    let last_square: u64 = 0
+    let first_disc: u64 = std.u64.MAX
+    let i: u64 = 0
+    while i + 4 <= n {
+        let op = buf[i].to_u64()
+        if op == OP_DISC && first_disc == std.u64.MAX { first_disc = i }
+        if op == OP_BOX && first_disc == std.u64.MAX { last_square = i }
+        i = i + 4 * words_of(buf, i, n)
+    }
+    assert first_disc != std.u64.MAX
+    assert last_square < first_disc
+}
+
+// ── Magic Blood's rules ───────────────────────────────────────────────────────────────────────
 
 test "an enemy dies only when all its balloons are popped, then drops and thuds" {
     let g = quiet_run()
@@ -79,7 +355,7 @@ test "an enemy dies only when all its balloons are popped, then drops and thuds"
     }
     assert heard == 1
     assert g.enemies.is_empty()
-    assert g.screen == SCREEN_PLAY
+    assert !g.over
 }
 
 test "a dead enemy dies on landing from any height" {
@@ -90,7 +366,7 @@ test "a dead enemy dies on landing from any height" {
     run_for(mut g, 0.5)
     assert g.enemies.is_empty()
     assert g.score == 1
-    assert g.screen == SCREEN_PLAY
+    assert !g.over
 }
 
 test "a square reaching the floor with a balloon attached ends the run" {
@@ -99,7 +375,7 @@ test "a square reaching the floor with a balloon attached ends the run" {
     let _ = place(mut g, KIND_GREY, 0.5, 1.0, glyphs)
     pop_all(mut g, GLYPH_V)
     run_for(mut g, 5.0)
-    assert g.screen == SCREEN_OVER
+    assert g.over
 }
 
 test "matched balloons pop lowest first, 0.1 s apart, rising in pitch" {
@@ -132,7 +408,7 @@ test "an enemy waiting on its balloons to pop stays put and can't lose" {
     let id = place(mut g, KIND_GREY, 0.7, FIELD_RATIO - SQUARE * 0.5 - 0.001, glyphs)
     pop_all(mut g, GLYPH_V)
     step(mut g, 0.05)
-    assert g.screen == SCREEN_PLAY
+    assert !g.over
     assert find_enemy(g, id) is .Some(_)
 }
 
@@ -150,7 +426,7 @@ test "balloons above the ceiling can't be popped, and new enemies start hidden" 
 }
 
 test "grey enemies have 1 to 3 balloons, yellow one per symbol, and yellow is rarer" {
-    let g = Game.new(390.0, 844.0, 11)
+    let g = MagicBlood.new(390.0, 844.0, 11)
     for _ in 0..400 { spawn(mut g) }
     let grey: u64 = 0
     let yellow: u64 = 0
@@ -170,7 +446,7 @@ test "grey enemies have 1 to 3 balloons, yellow one per symbol, and yellow is ra
 }
 
 test "all four symbols show up on balloons" {
-    let g = Game.new(390.0, 844.0, 11)
+    let g = MagicBlood.new(390.0, 844.0, 11)
     for _ in 0..60 { spawn(mut g) }
     let kinds: Vec<u64> = [GLYPH_HLINE, GLYPH_VLINE, GLYPH_V, GLYPH_CARET]
     for k in kinds {
@@ -213,7 +489,7 @@ test "the meter gain is the kills squared, capped at 50" {
 }
 
 test "each enemy kind falls in its own Fall Time" {
-    let g = Game.new(390.0, 844.0, 7)
+    let g = MagicBlood.new(390.0, 844.0, 7)
     type_row(mut g, ROW_GREY_FALL, "5")
     type_row(mut g, ROW_YELLOW_FALL, "10")
     assert fall_speed(g, KIND_GREY) == FIELD_RATIO / 5.0
@@ -223,7 +499,7 @@ test "each enemy kind falls in its own Fall Time" {
     let glyphs: [u64; 1] = [GLYPH_V]
     let _ = add_enemy(mut g, KIND_GREY, 0.5, glyphs)
     let frames = loop (n: u64 = 0) {
-        if g.screen == SCREEN_OVER || n > 100000 { break n }
+        if g.over || n > 100000 { break n }
         step(mut g, 0.01)
         continue(n + 1)
     }
@@ -234,13 +510,13 @@ test "the drop takes the same time on any screen" {
     let times: Vec<u64> = []
     let sizes: Vec<(f32, f32)> = [(375.0, 560.0), (430.0, 932.0), (1200.0, 700.0)]
     for size in sizes {
-        let g = Game.new(size.0, size.1, 7)
+        let g = MagicBlood.new(size.0, size.1, 7)
         start_run(mut g)
         g.spawn_timer = 100000.0
         let glyphs: [u64; 1] = [GLYPH_V]
         let _ = add_enemy(mut g, KIND_GREY, 0.5, glyphs)
         let frames = loop (n: u64 = 0) {
-            if g.screen == SCREEN_OVER || n > 100000 { break n }
+            if g.over || n > 100000 { break n }
             step(mut g, 0.01)
             continue(n + 1)
         }
@@ -251,99 +527,13 @@ test "the drop takes the same time on any screen" {
 }
 
 test "the play area keeps its shape and leaves room for the meter" {
-    let tall = field(Game.new(430.0, 932.0, 1))
+    let tall = field(MagicBlood.new(430.0, 932.0, 1))
     assert tall.h == tall.w * FIELD_RATIO
     assert tall.y >= HUD_TOP
-    let short_g = Game.new(390.0, 664.0, 1)
+    let short_g = MagicBlood.new(390.0, 664.0, 1)
     let short = field(short_g)
     assert short.h == short.w * FIELD_RATIO
     assert short.y + short.h + 22.0 <= 664.0
-}
-
-test "pause, resume, retry and quit" {
-    let g = Game.new(390.0, 844.0, 7)
-    start_run(mut g)
-    g.score = 5
-    tap(mut g, center(pause_rect(g)))
-    assert g.screen == SCREEN_PAUSED
-    tap(mut g, center(button_rect(g, pause_buttons_top(g), 0)))
-    assert g.screen == SCREEN_PLAY
-    tap(mut g, center(pause_rect(g)))
-    tap(mut g, center(button_rect(g, pause_buttons_top(g), 1)))
-    assert g.screen == SCREEN_PLAY
-    assert g.score == 0
-    tap(mut g, center(pause_rect(g)))
-    tap(mut g, center(button_rect(g, pause_buttons_top(g), 2)))
-    assert g.screen == SCREEN_MENU
-}
-
-test "game over offers retry and quit" {
-    let g = Game.new(390.0, 844.0, 7)
-    start_run(mut g)
-    g.screen = SCREEN_OVER
-    tap(mut g, center(button_rect(g, over_buttons_top(g), 0)))
-    assert g.screen == SCREEN_PLAY
-    g.screen = SCREEN_OVER
-    tap(mut g, center(button_rect(g, over_buttons_top(g), 1)))
-    assert g.screen == SCREEN_MENU
-}
-
-test "nothing moves while paused" {
-    let g = Game.new(390.0, 844.0, 7)
-    start_run(mut g)
-    step(mut g, 0.02)
-    let y = g.enemies[0].y
-    press_button(mut g, BUTTON_PAUSE)
-    step(mut g, 0.05)
-    assert g.enemies[0].y == y
-}
-
-test "a frame fits in a small buffer and stops cleanly when full" {
-    let g = Game.new(390.0, 844.0, 7)
-    let big: [u8; 8192] = [0u8; 8192]
-    assert render(mut big, g) > 0
-    let small: [u8; 16] = [0u8; 16]
-    assert render(mut small, g) <= 16
-}
-
-test "a released stroke takes its symbol's color and fades out" {
-    let g = quiet_run()
-    swipe(mut g, Pt { x: 60.0, y: 600.0 }, Pt { x: 300.0, y: 610.0 })
-    assert g.fading.len() > 2
-    assert g.fade_color == COLOR_HLINE_CIRCLE
-    for _ in 0..4 { step(mut g, 0.05) }
-    assert !g.fading.is_empty()
-    for _ in 0..4 { step(mut g, 0.05) }
-    assert g.fading.is_empty()
-}
-
-test "a stroke that is no symbol fades in the normal color" {
-    let g = quiet_run()
-    pointer_down(mut g, Pt { x: 100.0, y: 300.0 })
-    for i in 0..41 {
-        let a = i.to_f32() / 40.0 * std.f32.TAU
-        pointer_move(mut g, Pt { x: 150.0 + 60.0 * std.f32.cos(a), y: 300.0 + 60.0 * std.f32.sin(a) })
-    }
-    pointer_up(mut g, Pt { x: 210.0, y: 300.0 })
-    assert g.fade_color == COLOR_TRAIL
-}
-
-test "each pop and each landing asks for its sound" {
-    let g = quiet_run()
-    let glyphs: [u64; 1] = [GLYPH_V]
-    let _ = place(mut g, KIND_GREY, 0.5, FIELD_RATIO - SQUARE * 0.5 - 0.001, glyphs)
-    pop_all(mut g, GLYPH_V)
-    step(mut g, 0.01)
-    let buf: [u8; 16384] = [0u8; 16384]
-    let _ = render(mut buf, g)
-    assert buf[8] == 8
-    assert buf[12] == SOUND_POP.to_u8()
-    let thuds = loop (t: u64 = 0, n: u64 = 0) {
-        if t > 40 { break n }
-        step(mut g, 0.05)
-        continue(t + 1, n + g.thuds_this_step)
-    }
-    assert thuds == 1
 }
 
 test "each sound is in range, and the click and thud are short" {
@@ -363,31 +553,8 @@ test "each sound is in range, and the click and thud are short" {
     assert sound_len(99, 48000.0) == 0
 }
 
-test "every button press asks for a click; a miss is silent" {
-    let g = Game.new(390.0, 844.0, 7)
-    tap(mut g, center(button_rect(g, menu_buttons_top(g), 0)))
-    assert g.clicks_pending == 1
-    g.clicks_pending = 0
-    tap(mut g, Pt { x: 200.0, y: 400.0 })
-    assert g.clicks_pending == 0
-}
-
-test "Debug sits beside the pause button, pauses the run and Back resumes it" {
-    let g = Game.new(390.0, 844.0, 7)
-    assert button_at(g, center(debug_button_rect(g))) == BUTTON_NONE
-    start_run(mut g)
-    step(mut g, 0.05)
-    tap(mut g, center(debug_button_rect(g)))
-    assert g.screen == SCREEN_DEBUG
-    let y = g.enemies[0].y
-    step(mut g, 0.05)
-    assert g.enemies[0].y == y
-    tap(mut g, center(back_rect(g)))
-    assert g.screen == SCREEN_PLAY
-}
-
 test "typed values apply, bad text is ignored, out-of-range values are pulled in" {
-    let g = Game.new(390.0, 844.0, 7)
+    let g = MagicBlood.new(390.0, 844.0, 7)
     type_row(mut g, ROW_SPAWN_INTERVAL, "2.25")
     assert row_text(g, ROW_SPAWN_INTERVAL) == "2.25"
     type_row(mut g, ROW_SPAWN_INTERVAL, "abc")
@@ -401,14 +568,14 @@ test "typed values apply, bad text is ignored, out-of-range values are pulled in
 }
 
 test "debug values round-trip through the saved text" {
-    let g = Game.new(390.0, 844.0, 7)
+    let g = MagicBlood.new(390.0, 844.0, 7)
     type_row(mut g, ROW_SPAWN_INTERVAL, "0.8")
     type_row(mut g, ROW_RAMP_MULTIPLIER, "0.95")
     type_row(mut g, ROW_GREY_FALL, "6.5")
     let text = settings_text(g)
     assert text.contains("Spawn Interval: 0.8\n")
     assert text.contains("Yellow Fall Time: 9\n")
-    let h = Game.new(390.0, 844.0, 1)
+    let h = MagicBlood.new(390.0, 844.0, 1)
     load_settings(mut h, text)
     assert settings_text(h) == text
     load_settings(mut h, "nonsense\nGrey Fall Time: banana\nRamp Every: 12")
@@ -416,44 +583,8 @@ test "debug values round-trip through the saved text" {
     assert row_text(h, ROW_RAMP_EVERY) == "12"
 }
 
-test "changing a value asks the page to save; Copy fills the clipboard" {
-    let g = Game.new(390.0, 844.0, 7)
-    start_run(mut g)
-    press_button(mut g, BUTTON_DEBUG)
-    type_row(mut g, ROW_RAMP_EVERY, "20")
-    assert g.settings_dirty
-    tap(mut g, center(copy_rect(g)))
-    assert g.clipboard == settings_text(g)
-    assert g.copied_timer > 0.0
-}
-
-test "Refresh resets the debug values and reloads" {
-    let g = Game.new(390.0, 844.0, 7)
-    type_row(mut g, ROW_GREY_FALL, "3")
-    g.settings_dirty = false
-    tap(mut g, center(button_rect(g, menu_buttons_top(g), 1)))
-    assert g.reload_requested
-    assert row_text(g, ROW_GREY_FALL) == "7"
-    assert g.settings_dirty
-}
-
-test "the debug screen asks the page for five number fields" {
-    let g = Game.new(390.0, 844.0, 7)
-    start_run(mut g)
-    press_button(mut g, BUTTON_DEBUG)
-    g.clicks_pending = 0
-    let buf: [u8; 32768] = [0u8; 32768]
-    let n = render(mut buf, g)
-    let fields: u64 = 0
-    for i in 0..(n / 4) {
-        if buf[i * 4] == 10 && buf[i * 4 + 1] == 0 && buf[i * 4 + 4] < 5 && buf[i * 4 + 5] == 0 { fields += 1 }
-    }
-    assert fields >= 5
-    assert back_rect(g).y + back_rect(g).h <= 844.0
-}
-
 test "the ramp multiplies the spawn interval every so often" {
-    let g = Game.new(390.0, 844.0, 7)
+    let g = MagicBlood.new(390.0, 844.0, 7)
     g.ramp_multiplier = 0.5
     g.ramp_every = 1.0
     start_run(mut g)
@@ -463,7 +594,7 @@ test "the ramp multiplies the spawn interval every so often" {
 }
 
 test "with no ramp the spawn interval stays put" {
-    let g = Game.new(390.0, 844.0, 7)
+    let g = MagicBlood.new(390.0, 844.0, 7)
     type_row(mut g, ROW_RAMP_MULTIPLIER, "1")
     start_run(mut g)
     for _ in 0..100 { step(mut g, 0.05) }
@@ -471,7 +602,7 @@ test "with no ramp the spawn interval stays put" {
 }
 
 test "no enemy has two balloons with the same symbol" {
-    let g = Game.new(390.0, 844.0, 23)
+    let g = MagicBlood.new(390.0, 844.0, 23)
     for _ in 0..500 { spawn(mut g) }
     for e in g.enemies {
         let seen: Vec<u64> = []
@@ -486,7 +617,7 @@ test "no enemy has two balloons with the same symbol" {
 }
 
 test "distinct symbols never ask for more than the game has" {
-    let g = Game.new(390.0, 844.0, 5)
+    let g = MagicBlood.new(390.0, 844.0, 5)
     assert distinct_glyphs(mut g, 5).len() == 4
     assert distinct_glyphs(mut g, 2).len() == 2
 }
@@ -515,7 +646,7 @@ test "remaining balloons slide together and stay centered after a pop" {
 }
 
 test "the defaults are Adam's tuned values, and Refresh goes back to them" {
-    let g = Game.new(390.0, 844.0, 7)
+    let g = MagicBlood.new(390.0, 844.0, 7)
     assert settings_text(g) == "Spawn Interval: 1.5\nRamp Multiplier: 0.9\nRamp Every: 5\nGrey Fall Time: 7\nYellow Fall Time: 9\n"
     type_row(mut g, ROW_RAMP_EVERY, "30")
     reset_settings(mut g)
@@ -529,28 +660,6 @@ test "the default ramp speeds spawning up every 5 s but never below 0.1 s" {
     assert std.f32.abs(g.current_interval - SPAWN_SECONDS * 0.9) < 0.0001
     for _ in 0..4000 { step(mut g, 0.05) }
     assert g.current_interval == MIN_INTERVAL
-}
-
-test "balloons draw after every square" {
-    let g = quiet_run()
-    let glyphs: [u64; 2] = [GLYPH_V, GLYPH_HLINE]
-    let _ = place(mut g, KIND_GREY, 0.3, 0.6, glyphs)
-    let _ = place(mut g, KIND_YELLOW, 0.4, 0.5, glyphs)
-    let buf: [u8; 32768] = [0u8; 32768]
-    let n = render(mut buf, g)
-    // Walk the draw list: the last square (BOX the size of a square) must come before the first
-    // balloon (DISC).
-    let last_square: u64 = 0
-    let first_disc: u64 = std.u64.MAX
-    let i: u64 = 0
-    while i + 4 <= n {
-        let op = buf[i].to_u64()
-        if op == OP_DISC && first_disc == std.u64.MAX { first_disc = i }
-        if op == OP_BOX && first_disc == std.u64.MAX { last_square = i }
-        i = i + 4 * words_of(buf, i, n)
-    }
-    assert first_disc != std.u64.MAX
-    assert last_square < first_disc
 }
 
 /// How many 4-byte words the draw command at byte `i` takes.
@@ -575,7 +684,7 @@ priv fn words_of(buf: [u8], i: u64, n: u64) -> u64 {
     } else if op == OP_RELOAD {
         1
     } else if op == OP_SAVE {
-        2 + (word_at(buf, i, 1) + 3) / 4
+        3 + (word_at(buf, i, 1) + 3) / 4 + (word_at(buf, i + 8 + 4 * ((word_at(buf, i, 1) + 3) / 4), 0) + 3) / 4
     } else {
         n
     }
@@ -583,4 +692,32 @@ priv fn words_of(buf: [u8], i: u64, n: u64) -> u64 {
 
 priv fn word_at(buf: [u8], i: u64, k: u64) -> u64 {
     buf[i + 4 * k].to_u64() + buf[i + 4 * k + 1].to_u64() * 256
+}
+
+/// Whether the draw list asks the page to save `value` under `key`.
+priv fn has_save(buf: [u8], n: u64, key: str, value: str) -> bool {
+    let i: u64 = 0
+    while i + 4 <= n {
+        if buf[i].to_u64() == OP_SAVE {
+            let klen = word_at(buf, i, 1)
+            let kat = i + 8
+            let vat = kat + 4 * ((klen + 3) / 4)
+            let vlen = word_at(buf, vat, 0)
+            if klen == key.len() && vlen == value.len() {
+                let same = loop (k: u64 = 0) {
+                    if k >= klen { break true }
+                    if buf[kat + k] != key.byte(k) { break false }
+                    continue(k + 1)
+                }
+                let same_v = loop (k: u64 = 0) {
+                    if k >= vlen { break true }
+                    if buf[vat + 4 + k] != value.byte(k) { break false }
+                    continue(k + 1)
+                }
+                if same && same_v { return true }
+            }
+        }
+        i = i + 4 * words_of(buf, i, n)
+    }
+    false
 }

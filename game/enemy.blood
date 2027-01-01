@@ -62,13 +62,13 @@ pub fn square_color(kind: u64) -> u64 {
 }
 
 /// Seconds an enemy of `kind` takes from the ceiling to the floor (debug-menu values).
-pub fn fall_time(g: Game, kind: u64) -> f32 {
+pub fn fall_time(g: MagicBlood, kind: u64) -> f32 {
     if kind == KIND_YELLOW { g.yellow_fall_time } else { g.grey_fall_time }
 }
 
 /// Play-area units per second: an enemy covers the play area's height in its Fall Time, from
 /// its square just hidden above the ceiling to its square touching the floor.
-pub fn fall_speed(g: Game, kind: u64) -> f32 {
+pub fn fall_speed(g: MagicBlood, kind: u64) -> f32 {
     FIELD_RATIO / fall_time(g, kind)
 }
 
@@ -89,7 +89,7 @@ pub fn balloon_center(e: Enemy, b: Balloon) -> Pt {
 
 /// Where balloon `b` belongs now: its place among its enemy's remaining balloons, kept centered
 /// above the square.
-pub fn balloon_home(g: Game, b: Balloon) -> Pt {
+pub fn balloon_home(g: MagicBlood, b: Balloon) -> Pt {
     let place: u64 = 0
     let count: u64 = 0
     for o in g.balloons {
@@ -102,7 +102,7 @@ pub fn balloon_home(g: Game, b: Balloon) -> Pt {
 }
 
 /// Starts the remaining balloons of enemy `id` sliding toward their new places.
-pub fn start_slide(mut g: Game, id: u64) {
+pub fn start_slide(mut g: MagicBlood, id: u64) {
     for b in mut g.balloons {
         if b.enemy == id {
             b.fx = b.ox
@@ -113,7 +113,7 @@ pub fn start_slide(mut g: Game, id: u64) {
 }
 
 /// Moves every sliding balloon on by `dt` seconds.
-pub fn slide_balloons(mut g: Game, dt: f32) {
+pub fn slide_balloons(mut g: MagicBlood, dt: f32) {
     let homes: Vec<Pt> = []
     for b in g.balloons { homes.push(balloon_home(g, b)) }
     let i: u64 = 0
@@ -133,7 +133,7 @@ pub fn half_width(count: u64) -> f32 {
     std.f32.max(SQUARE * 0.5, mid * (2.0 * BALLOON_RADIUS + BALLOON_GAP) + BALLOON_RADIUS)
 }
 
-pub fn find_enemy(g: Game, id: u64) -> Option<Enemy> {
+pub fn find_enemy(g: MagicBlood, id: u64) -> Option<Enemy> {
     for e in g.enemies {
         if e.id == id { return .Some(e) }
     }
@@ -142,14 +142,14 @@ pub fn find_enemy(g: Game, id: u64) -> Option<Enemy> {
 
 /// A balloon can be popped only once its center is below the ceiling, and while its enemy is
 /// still hanging.
-pub fn poppable(g: Game, b: Balloon) -> bool {
+pub fn poppable(g: MagicBlood, b: Balloon) -> bool {
     if b.dying { return false }
     let .Some(e) = find_enemy(g, b.enemy) else { return false }
     !e.falling && balloon_center(e, b).y > 0.0
 }
 
 /// `count` different symbols in random order (fewer if the game has fewer symbols).
-pub fn distinct_glyphs(mut g: Game, count: u64) -> Vec<u64> {
+pub fn distinct_glyphs(mut g: MagicBlood, count: u64) -> Vec<u64> {
     let pool = all_glyphs()
     let picked: Vec<u64> = []
     for _ in 0..std.num.min(count, pool.len()) {
@@ -160,7 +160,7 @@ pub fn distinct_glyphs(mut g: Game, count: u64) -> Vec<u64> {
 }
 
 /// Adds an enemy at `x` whose square sits just hidden above the ceiling, with these balloons.
-pub fn add_enemy(mut g: Game, kind: u64, x: f32, glyphs: [u64]) -> u64 {
+pub fn add_enemy(mut g: MagicBlood, kind: u64, x: f32, glyphs: [u64]) -> u64 {
     let id = g.next_enemy_id
     g.next_enemy_id += 1
     g.enemies.push(Enemy { id: id, x: x, y: -SQUARE * 0.5 - 0.005, kind: kind, balloons: glyphs.len() })
@@ -171,7 +171,7 @@ pub fn add_enemy(mut g: Game, kind: u64, x: f32, glyphs: [u64]) -> u64 {
     id
 }
 
-pub fn spawn(mut g: Game) {
+pub fn spawn(mut g: MagicBlood) {
     let yellow = next_unit(mut g) < YELLOW_CHANCE
     let kind = if yellow { KIND_YELLOW } else { KIND_GREY }
     let count = if yellow {
@@ -186,7 +186,7 @@ pub fn spawn(mut g: Game) {
 }
 
 /// Balloons still on enemy `id`, popping or not.
-pub fn balloons_left(g: Game, id: u64) -> u64 {
+pub fn balloons_left(g: MagicBlood, id: u64) -> u64 {
     let n: u64 = 0
     for b in g.balloons {
         if b.enemy == id { n += 1 }
@@ -194,7 +194,7 @@ pub fn balloons_left(g: Game, id: u64) -> u64 {
     n
 }
 
-pub fn has_dying_balloon(g: Game, id: u64) -> bool {
+pub fn has_dying_balloon(g: MagicBlood, id: u64) -> bool {
     for b in g.balloons {
         if b.enemy == id && b.dying { return true }
     }
@@ -204,7 +204,7 @@ pub fn has_dying_balloon(g: Game, id: u64) -> bool {
 /// Stops every poppable balloon showing `glyph` and lines them up to pop one at a time,
 /// `STAGGER_SECONDS` apart, lowest first. Enemies this stroke leaves with no balloons count as
 /// killed together, for the meter.
-pub fn pop_all(mut g: Game, glyph: u64) {
+pub fn pop_all(mut g: MagicBlood, glyph: u64) {
     let n = g.balloons.len()
     let heights: Vec<f32> = []
     let hit: Vec<bool> = []
@@ -258,7 +258,7 @@ pub fn pop_all(mut g: Game, glyph: u64) {
 
 /// Moves balloons and enemies on by `dt` seconds. Returns true when a square with a balloon
 /// still attached reached the floor (the run is over).
-pub fn step_enemies(mut g: Game, dt: f32) -> bool {
+pub fn step_enemies(mut g: MagicBlood, dt: f32) -> bool {
     // Pop balloons whose turn has come.
     let kept: Vec<Balloon> = []
     let thinned: Vec<u64> = []

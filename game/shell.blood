@@ -1,0 +1,368 @@
+/// The shared base every game in the collection uses: the home screen and game list, touch
+/// drawing, buttons, pause and game over, the debug menu's screen, clicks and saving. Each game
+/// keeps its own rules, debug values and best score (Magic Blood's are in `magic_blood.blood`),
+/// and the shell reaches them through the small `game_*` functions below.
+namespace magicblood
+
+pub const SCREEN_HOME: u64 = 0
+pub const SCREEN_PLAY: u64 = 1
+pub const SCREEN_PAUSED: u64 = 2
+pub const SCREEN_OVER: u64 = 3
+pub const SCREEN_DEBUG: u64 = 4
+pub const SCREEN_LIST: u64 = 5
+/// A game's own start screen: its name, its best score, Play and Home.
+pub const SCREEN_TITLE: u64 = 6
+
+/// The games in the collection, in list order.
+pub const GAME_MAGIC_BLOOD: u64 = 0
+pub const GAME_COUNT: u64 = 1
+
+/// Seconds a released stroke takes to fade out.
+pub const FADE_SECONDS: f32 = 0.33
+/// A press that moves less than this (CSS pixels) is a tap.
+pub const TAP_SLOP: f32 = 14.0
+/// Points kept per stroke; later points are dropped.
+pub const MAX_STROKE_POINTS: u64 = 512
+
+pub const COLOR_BG: u64 = 0x14161fff
+pub const COLOR_TEXT: u64 = 0xf2f2f7ff
+pub const COLOR_DIM: u64 = 0x9a9cb0ff
+pub const COLOR_TRAIL: u64 = 0xffffffcc
+pub const COLOR_BUTTON: u64 = 0x2a2d3dff
+pub const COLOR_BUTTON_EDGE: u64 = 0x4a4e66ff
+pub const COLOR_SHADE: u64 = 0x0b0c12d0
+
+pub const BUTTON_NONE: u64 = 0
+pub const BUTTON_PLAY: u64 = 1
+pub const BUTTON_RESUME: u64 = 2
+pub const BUTTON_RETRY: u64 = 3
+pub const BUTTON_QUIT: u64 = 4
+pub const BUTTON_PAUSE: u64 = 5
+pub const BUTTON_REFRESH: u64 = 6
+pub const BUTTON_DEBUG: u64 = 7
+pub const BUTTON_BACK: u64 = 8
+pub const BUTTON_COPY: u64 = 9
+/// On the home screen: opens the game list.
+pub const BUTTON_GAMES: u64 = 10
+/// On a game's start screen: back to the home screen.
+pub const BUTTON_HOME: u64 = 11
+/// In the game list: `BUTTON_GAME + game` opens that game.
+pub const BUTTON_GAME: u64 = 100
+
+@derive(Copy, Eq, Show)
+pub struct Rect { x: f32, y: f32, w: f32, h: f32 }
+
+pub fn Rect.contains(r: Rect, p: Pt) -> bool {
+    p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h
+}
+
+pub struct App {
+    w: f32 = 390.0
+    h: f32 = 844.0
+    screen: u64 = SCREEN_HOME
+    /// The game being played (or last opened).
+    current: u64 = GAME_MAGIC_BLOOD
+    stroke: Vec<Pt> = []
+    pressing: bool = false
+    press_start: Pt = Pt { x: 0.0, y: 0.0 }
+    press_travel: f32 = 0.0
+    /// The last released stroke, fading out in `fade_color` (its symbol's color, or the trail
+    /// color when it matched no symbol).
+    fading: Vec<Pt> = []
+    fade_age: f32 = 0.0
+    fade_color: u64 = COLOR_TRAIL
+    /// Button presses since the last frame was drawn, for the click sound.
+    clicks_pending: u64 = 0
+    /// The screen the debug menu goes back to.
+    debug_return: u64 = SCREEN_PLAY
+    /// Which build is running, as the page reports it; shown on the home screen.
+    build: str = ""
+    /// The Refresh button was pressed; the next frame asks the page to reload.
+    reload_requested: bool = false
+    /// Text waiting to be copied to the clipboard (from the debug menu's Copy button).
+    clipboard: str = ""
+    /// Seconds the Copy button keeps saying "Copied".
+    copied_timer: f32 = 0.0
+    /// Each game's own state.
+    magic_blood: MagicBlood
+}
+
+pub fn App.new(w: f32, h: f32, seed: u64) -> App {
+    App { w: w, h: h, magic_blood: MagicBlood.new(w, h, seed) }
+}
+
+// ── The games ─────────────────────────────────────────────────────────────────────────────────
+
+pub fn game_name(game: u64) -> str {
+    if game == GAME_MAGIC_BLOOD { "Magic Blood" } else { "" }
+}
+
+/// The name a game's own link uses: `?game=<slug>`.
+pub fn game_slug(game: u64) -> str {
+    if game == GAME_MAGIC_BLOOD { "magic-blood" } else { "" }
+}
+
+pub fn game_title(game: u64) -> str {
+    if game == GAME_MAGIC_BLOOD { "MAGIC BLOOD" } else { "" }
+}
+
+pub fn game_tagline(game: u64) -> str {
+    if game == GAME_MAGIC_BLOOD { "Pop every balloon before it lands" } else { "" }
+}
+
+pub fn game_score(a: App) -> u64 { a.magic_blood.score }
+pub fn game_best(a: App) -> u64 { a.magic_blood.best }
+
+pub fn game_start(mut a: App) {
+    if a.current == GAME_MAGIC_BLOOD { start_run(mut a.magic_blood) }
+}
+
+pub fn game_clear(mut a: App) {
+    if a.current == GAME_MAGIC_BLOOD { clear_run(mut a.magic_blood) }
+}
+
+/// Moves the current game on; returns true when its run just ended.
+pub fn game_step(mut a: App, dt: f32) -> bool {
+    if a.current == GAME_MAGIC_BLOOD {
+        step(mut a.magic_blood, dt)
+        return a.magic_blood.over
+    }
+    false
+}
+
+/// The player drew `glyph`; returns the color the stroke should fade in.
+pub fn game_glyph(mut a: App, glyph: u64) -> u64 {
+    if a.current == GAME_MAGIC_BLOOD {
+        if glyph != GLYPH_NONE { pop_all(mut a.magic_blood, glyph) }
+        return if glyph == GLYPH_NONE { COLOR_TRAIL } else { glyph_color(glyph) }
+    }
+    COLOR_TRAIL
+}
+
+pub fn debug_rows(a: App) -> u64 {
+    if a.current == GAME_MAGIC_BLOOD { DEBUG_ROWS } else { 0 }
+}
+
+pub fn debug_row_name(a: App, row: u64) -> str { row_name(row) }
+pub fn debug_row_unit(a: App, row: u64) -> str { row_spec(row).unit }
+pub fn debug_row_text(a: App, row: u64) -> str { row_text(a.magic_blood, row) }
+
+pub fn debug_type(mut a: App, row: u64, typed: str) {
+    if a.current == GAME_MAGIC_BLOOD { type_row(mut a.magic_blood, row, typed) }
+}
+
+pub fn debug_settings_text(a: App) -> str { settings_text(a.magic_blood) }
+
+/// Every key a game saves on the device, one per line; the page hands each back with `load`.
+pub fn storage_keys() -> str {
+    let s = MB_DEBUG_KEY.clone()
+    s.push("\n")
+    s.push(MB_BEST_KEY)
+    s
+}
+
+/// A saved value came back from the device.
+pub fn load(mut a: App, key: str, value: str) {
+    load_saved(mut a.magic_blood, key, value)
+}
+
+/// Refresh puts every game's debug values back to their defaults.
+pub fn reset_all_settings(mut a: App) {
+    reset_settings(mut a.magic_blood)
+}
+
+// ── Layout ────────────────────────────────────────────────────────────────────────────────────
+
+pub fn pause_rect(a: App) -> Rect {
+    Rect { x: a.w - 64.0, y: 8.0, w: 56.0, h: 56.0 }
+}
+
+/// The `i`th button of a centered column whose top sits at `top`.
+pub fn button_rect(a: App, top: f32, i: u64) -> Rect {
+    let w = std.f32.min(a.w * 0.72, 300.0)
+    let h: f32 = 58.0
+    Rect { x: (a.w - w) * 0.5, y: top + i.to_f32() * (h + 16.0), w: w, h: h }
+}
+
+pub fn home_buttons_top(a: App) -> f32 { a.h * 0.45 }
+pub fn list_buttons_top(a: App) -> f32 { a.h * 0.3 }
+pub fn title_buttons_top(a: App) -> f32 { a.h * 0.55 }
+pub fn pause_buttons_top(a: App) -> f32 { a.h * 0.42 }
+pub fn over_buttons_top(a: App) -> f32 { a.h * 0.55 }
+
+/// Which button, if any, a tap at `p` lands on for the current screen.
+pub fn button_at(a: App, p: Pt) -> u64 {
+    if a.screen == SCREEN_HOME {
+        if button_rect(a, home_buttons_top(a), 0).contains(p) { return BUTTON_GAMES }
+        if button_rect(a, home_buttons_top(a), 1).contains(p) { return BUTTON_REFRESH }
+    } else if a.screen == SCREEN_LIST {
+        for g in 0..GAME_COUNT {
+            if button_rect(a, list_buttons_top(a), g).contains(p) { return BUTTON_GAME + g }
+        }
+        if button_rect(a, list_buttons_top(a), GAME_COUNT).contains(p) { return BUTTON_HOME }
+    } else if a.screen == SCREEN_TITLE {
+        if button_rect(a, title_buttons_top(a), 0).contains(p) { return BUTTON_PLAY }
+        if button_rect(a, title_buttons_top(a), 1).contains(p) { return BUTTON_HOME }
+    } else if a.screen == SCREEN_PLAY {
+        if pause_rect(a).contains(p) { return BUTTON_PAUSE }
+        if debug_button_rect(a).contains(p) { return BUTTON_DEBUG }
+    } else if a.screen == SCREEN_PAUSED {
+        let top = pause_buttons_top(a)
+        if button_rect(a, top, 0).contains(p) { return BUTTON_RESUME }
+        if button_rect(a, top, 1).contains(p) { return BUTTON_RETRY }
+        if button_rect(a, top, 2).contains(p) { return BUTTON_QUIT }
+    } else if a.screen == SCREEN_DEBUG {
+        return debug_button_at(a, p)
+    } else if a.screen == SCREEN_OVER {
+        let top = over_buttons_top(a)
+        if button_rect(a, top, 0).contains(p) { return BUTTON_RETRY }
+        if button_rect(a, top, 1).contains(p) { return BUTTON_QUIT }
+    }
+    BUTTON_NONE
+}
+
+// ── Flow ──────────────────────────────────────────────────────────────────────────────────────
+
+pub fn start_game(mut a: App) {
+    a.fading.clear()
+    a.stroke.clear()
+    a.pressing = false
+    game_start(mut a)
+    a.screen = SCREEN_PLAY
+}
+
+/// Leaves the game for the home screen (Quit on the pause and game over screens).
+pub fn quit_to_home(mut a: App) {
+    a.fading.clear()
+    a.stroke.clear()
+    a.pressing = false
+    game_clear(mut a)
+    a.screen = SCREEN_HOME
+}
+
+/// Opens a game's start screen from its own link (`slug`). Unknown names are ignored.
+pub fn open_link(mut a: App, slug: str) {
+    for g in 0..GAME_COUNT {
+        if game_slug(g) == slug {
+            a.current = g
+            a.screen = SCREEN_TITLE
+        }
+    }
+}
+
+pub fn press_button(mut a: App, b: u64) {
+    a.clicks_pending += 1
+    if b == BUTTON_GAMES {
+        a.screen = SCREEN_LIST
+    } else if b >= BUTTON_GAME && b < BUTTON_GAME + GAME_COUNT {
+        a.current = b - BUTTON_GAME
+        a.screen = SCREEN_TITLE
+    } else if b == BUTTON_HOME {
+        a.screen = SCREEN_HOME
+    } else if b == BUTTON_PLAY || b == BUTTON_RETRY {
+        start_game(mut a)
+    } else if b == BUTTON_RESUME {
+        a.screen = SCREEN_PLAY
+    } else if b == BUTTON_QUIT {
+        quit_to_home(mut a)
+    } else if b == BUTTON_REFRESH {
+        // Refresh also puts the debug values back to their defaults.
+        reset_all_settings(mut a)
+        a.reload_requested = true
+    } else if b == BUTTON_COPY {
+        a.clipboard = debug_settings_text(a)
+        a.copied_timer = 1.5
+    } else if b == BUTTON_DEBUG {
+        // The run waits while the debug menu is open and carries on when it closes.
+        a.stroke.clear()
+        a.pressing = false
+        a.debug_return = a.screen
+        a.screen = SCREEN_DEBUG
+    } else if b == BUTTON_BACK {
+        a.screen = a.debug_return
+    } else if b == BUTTON_PAUSE {
+        a.stroke.clear()
+        a.pressing = false
+        a.screen = SCREEN_PAUSED
+    }
+}
+
+pub fn resize(mut a: App, w: f32, h: f32) {
+    a.w = std.f32.max(w, 100.0)
+    a.h = std.f32.max(h, 100.0)
+    a.magic_blood.w = a.w
+    a.magic_blood.h = a.h
+}
+
+/// Pauses a run in progress, for when the page is hidden.
+pub fn auto_pause(mut a: App) {
+    if a.screen == SCREEN_PLAY {
+        a.stroke.clear()
+        a.pressing = false
+        a.screen = SCREEN_PAUSED
+    }
+}
+
+/// Moves everything on by `dt` seconds.
+pub fn tick(mut a: App, dt_in: f32) {
+    let dt = std.f32.clamp(dt_in, 0.0, 0.05)
+    a.copied_timer = std.f32.max(a.copied_timer - dt, 0.0)
+    if !a.fading.is_empty() {
+        a.fade_age += dt
+        if a.fade_age >= FADE_SECONDS { a.fading.clear() }
+    }
+    a.magic_blood.pops_this_step = 0
+    a.magic_blood.thuds_this_step = 0
+    a.magic_blood.pop_pitches.clear()
+    if a.screen != SCREEN_PLAY { return }
+    if game_step(mut a, dt) {
+        a.stroke.clear()
+        a.pressing = false
+        a.screen = SCREEN_OVER
+    }
+}
+
+// ── Input ─────────────────────────────────────────────────────────────────────────────────────
+
+pub fn pointer_down(mut a: App, p: Pt) {
+    a.pressing = true
+    a.press_start = p
+    a.press_travel = 0.0
+    a.stroke.clear()
+    a.stroke.push(p)
+}
+
+pub fn pointer_move(mut a: App, p: Pt) {
+    if !a.pressing { return }
+    let n = a.stroke.len()
+    if n == 0 { a.stroke.push(p); return }
+    let last = a.stroke[n - 1]
+    let step = dist(last, p)
+    if step < 2.0 { return }
+    a.press_travel += step
+    if n < MAX_STROKE_POINTS { a.stroke.push(p) }
+}
+
+pub fn pointer_up(mut a: App, p: Pt) {
+    if !a.pressing { return }
+    pointer_move(mut a, p)
+    a.pressing = false
+    if a.press_travel < TAP_SLOP {
+        a.stroke.clear()
+        let b = button_at(a, a.press_start)
+        if b != BUTTON_NONE && button_at(a, p) == b { press_button(mut a, b) }
+        return
+    }
+    if a.screen == SCREEN_PLAY {
+        let glyph = read_stroke(a.stroke.view_of())
+        a.fade_color = game_glyph(mut a, glyph)
+        a.fade_age = 0.0
+        a.fading = std.mem.take(mut a.stroke)
+    }
+    a.stroke.clear()
+}
+
+pub fn pointer_cancel(mut a: App) {
+    a.pressing = false
+    a.stroke.clear()
+}
