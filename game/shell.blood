@@ -10,6 +10,8 @@ pub const SCREEN_PAUSED: u64 = 2
 pub const SCREEN_OVER: u64 = 3
 pub const SCREEN_DEBUG: u64 = 4
 pub const SCREEN_LIST: u64 = 5
+/// A game's Settings, opened from its pause screen.
+pub const SCREEN_SETTINGS: u64 = 6
 
 /// The games in the collection, in list order.
 pub const GAME_MAGIC_BLOOD: u64 = 0
@@ -47,6 +49,11 @@ pub const BUTTON_COPY: u64 = 9
 pub const BUTTON_GAMES: u64 = 10
 /// On a game's start screen: back to the home screen.
 pub const BUTTON_HOME: u64 = 11
+pub const BUTTON_SETTINGS: u64 = 12
+/// Back from Settings to the pause screen.
+pub const BUTTON_SETTINGS_BACK: u64 = 13
+/// A joystick place on the Settings screen: `BUTTON_STICK + place`.
+pub const BUTTON_STICK: u64 = 200
 /// In the game list: `BUTTON_GAME + game` opens that game.
 pub const BUTTON_GAME: u64 = 100
 
@@ -69,8 +76,10 @@ pub struct App {
     /// Each finger does one job, so a player can steer and draw at the same time.
     draw_id: u64 = NO_POINTER
     stick_id: u64 = NO_POINTER
-    /// Where the joystick finger is.
+    /// Where the joystick finger is, and the joystick's center while it's held (a floating
+    /// joystick centers where the thumb landed).
     stick_at: Pt = Pt { x: 0.0, y: 0.0 }
+    stick_origin: Pt = Pt { x: 0.0, y: 0.0 }
     press_start: Pt = Pt { x: 0.0, y: 0.0 }
     press_travel: f32 = 0.0
     /// The last released stroke, fading out in `fade_color` (its symbol's color, or the trail
@@ -120,6 +129,9 @@ pub fn game_best(a: App) -> u64 {
 
 /// Whether the current game is steered with the on-screen joystick.
 pub fn game_has_stick(a: App) -> bool { a.current == GAME_ARENA }
+
+/// Whether the current game's pause screen has a Settings button.
+pub fn game_has_settings(a: App) -> bool { a.current == GAME_ARENA }
 
 pub fn game_start(mut a: App) {
     if a.current == GAME_MAGIC_BLOOD { start_run(mut a.magic_blood) }
@@ -185,7 +197,7 @@ pub fn debug_settings_text(a: App) -> str {
 /// Every key a game saves on the device, one per line; the page hands each back with `load`.
 pub fn storage_keys() -> str {
     let s = MB_DEBUG_KEY.clone()
-    let rest: [str; 3] = [MB_BEST_KEY, ARENA_DEBUG_KEY, ARENA_BEST_KEY]
+    let rest: [str; 4] = [MB_BEST_KEY, ARENA_DEBUG_KEY, ARENA_BEST_KEY, ARENA_SETTINGS_KEY]
     for k in rest {
         s.push("\n")
         s.push(k)
@@ -221,6 +233,16 @@ pub fn button_rect(a: App, top: f32, i: u64) -> Rect {
 pub fn home_buttons_top(a: App) -> f32 { a.h * 0.45 }
 pub fn list_buttons_top(a: App) -> f32 { a.h * 0.3 }
 pub fn pause_buttons_top(a: App) -> f32 { a.h * 0.42 }
+pub fn settings_buttons_top(a: App) -> f32 { a.h * 0.3 }
+
+/// The pause screen's buttons, top to bottom.
+pub fn pause_buttons(a: App) -> Vec<u64> {
+    if game_has_settings(a) {
+        [BUTTON_RESUME, BUTTON_RETRY, BUTTON_SETTINGS, BUTTON_QUIT]
+    } else {
+        [BUTTON_RESUME, BUTTON_RETRY, BUTTON_QUIT]
+    }
+}
 pub fn over_buttons_top(a: App) -> f32 { a.h * 0.55 }
 
 /// Which button, if any, a tap at `p` lands on for the current screen.
@@ -237,10 +259,15 @@ pub fn button_at(a: App, p: Pt) -> u64 {
         if pause_rect(a).contains(p) { return BUTTON_PAUSE }
         if debug_button_rect(a).contains(p) { return BUTTON_DEBUG }
     } else if a.screen == SCREEN_PAUSED {
-        let top = pause_buttons_top(a)
-        if button_rect(a, top, 0).contains(p) { return BUTTON_RESUME }
-        if button_rect(a, top, 1).contains(p) { return BUTTON_RETRY }
-        if button_rect(a, top, 2).contains(p) { return BUTTON_QUIT }
+        let buttons = pause_buttons(a)
+        for i in 0..buttons.len() {
+            if button_rect(a, pause_buttons_top(a), i).contains(p) { return buttons[i] }
+        }
+    } else if a.screen == SCREEN_SETTINGS {
+        for place in 0..STICK_PLACES {
+            if button_rect(a, settings_buttons_top(a), place).contains(p) { return BUTTON_STICK + place }
+        }
+        if button_rect(a, settings_buttons_top(a), STICK_PLACES).contains(p) { return BUTTON_SETTINGS_BACK }
     } else if a.screen == SCREEN_DEBUG {
         return debug_button_at(a, p)
     } else if a.screen == SCREEN_OVER {
@@ -296,6 +323,12 @@ pub fn press_button(mut a: App, b: u64) {
         // Picking a game in the list starts it straight away.
         a.current = b - BUTTON_GAME
         start_game(mut a)
+    } else if b == BUTTON_SETTINGS {
+        a.screen = SCREEN_SETTINGS
+    } else if b == BUTTON_SETTINGS_BACK {
+        a.screen = SCREEN_PAUSED
+    } else if b >= BUTTON_STICK && b < BUTTON_STICK + STICK_PLACES {
+        set_stick_place(mut a.arena, b - BUTTON_STICK)
     } else if b == BUTTON_HOME {
         a.screen = SCREEN_HOME
     } else if b == BUTTON_RETRY {
@@ -363,8 +396,10 @@ pub fn tick(mut a: App, dt_in: f32) {
 /// A finger touched down. On a game with a joystick, a finger that lands on the joystick steers;
 /// any other finger draws. A finger beyond those two is ignored.
 pub fn pointer_down(mut a: App, id: u64, p: Pt) {
-    if a.screen == SCREEN_PLAY && game_has_stick(a) && a.stick_id == NO_POINTER && in_stick_zone(a.w, a.h, p) {
+    let place = a.arena.stick_place
+    if a.screen == SCREEN_PLAY && game_has_stick(a) && a.stick_id == NO_POINTER && in_stick_zone(a.w, a.h, place, p) {
         a.stick_id = id
+        a.stick_origin = if place == STICK_FLOATING { p } else { stick_center(a.w, a.h, place) }
         steer(mut a, p)
         return
     }
@@ -379,7 +414,7 @@ pub fn pointer_down(mut a: App, id: u64, p: Pt) {
 
 priv fn steer(mut a: App, p: Pt) {
     a.stick_at = p
-    let push = stick_push(a.w, a.h, p)
+    let push = stick_push(a.stick_origin, p)
     a.arena.move_x = push.x
     a.arena.move_y = push.y
 }

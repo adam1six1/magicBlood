@@ -10,6 +10,8 @@ namespace magicblood
 pub const ARENA_SPAWN_SECONDS: f32 = 1.2
 /// Seconds a circle takes to cross the whole arena (its width, 2 units).
 pub const ARENA_CROSS_SECONDS: f32 = 4.0
+/// How fast a circle turns toward the player, in degrees per second.
+pub const ARENA_TURN_DEGREES: f32 = 90.0
 /// How far the player moves per second with the joystick pushed all the way, in arena radii.
 pub const ARENA_PLAYER_SPEED: f32 = 1.0
 pub const ARENA_PLAYER_RADIUS: f32 = 0.07
@@ -32,11 +34,21 @@ pub const COLOR_ARENA: u64 = 0x1b1e2bff
 
 pub const ARENA_DEBUG_KEY: str = "glypharena.debug"
 pub const ARENA_BEST_KEY: str = "glypharena.best"
+/// Glyph Arena's settings (the Settings screen, not the debug menu): where the joystick sits.
+pub const ARENA_SETTINGS_KEY: str = "glypharena.settings"
 
-pub const ARENA_ROWS: u64 = 3
+pub const ARENA_ROWS: u64 = 4
 pub const AROW_SPAWN_INTERVAL: u64 = 0
 pub const AROW_CROSS_TIME: u64 = 1
-pub const AROW_PLAYER_SPEED: u64 = 2
+pub const AROW_TURN_RATE: u64 = 2
+pub const AROW_PLAYER_SPEED: u64 = 3
+
+/// Where the joystick sits. Floating: it appears wherever a thumb first touches under the arena.
+pub const STICK_BOTTOM_LEFT: u64 = 0
+pub const STICK_BOTTOM_CENTER: u64 = 1
+pub const STICK_BOTTOM_RIGHT: u64 = 2
+pub const STICK_FLOATING: u64 = 3
+pub const STICK_PLACES: u64 = 4
 
 @derive(Copy)
 pub struct Foe {
@@ -69,8 +81,12 @@ pub struct Arena {
     rng: u64 = 0x2545f4914f6cdd1d
     spawn_interval: f32 = ARENA_SPAWN_SECONDS
     cross_time: f32 = ARENA_CROSS_SECONDS
+    turn_rate: f32 = ARENA_TURN_DEGREES
     player_speed: f32 = ARENA_PLAYER_SPEED
     settings_dirty: bool = false
+    /// Where the joystick sits (a `STICK_*` place); the page saves it.
+    stick_place: u64 = STICK_BOTTOM_CENTER
+    prefs_dirty: bool = false
 }
 
 pub fn Arena.new(seed: u64) -> Arena {
@@ -103,25 +119,66 @@ pub fn arena_circle(w: f32, h: f32) -> Circle {
     Circle { x: w * 0.5, y: HUD_TOP + room * 0.5, r: r }
 }
 
-/// The joystick's base, centered in the room under the arena.
-pub fn stick_center(w: f32, h: f32) -> Pt {
+/// The joystick's home: in the room under the arena, at the left, middle or right. A floating
+/// joystick sits wherever the thumb lands instead.
+pub fn stick_center(w: f32, h: f32, place: u64) -> Pt {
     let c = arena_circle(w, h)
     let top = c.y + c.r
-    Pt { x: w * 0.5, y: top + std.f32.max(h - top, 2.0 * STICK_RADIUS) * 0.5 }
+    let y = top + std.f32.max(h - top, 2.0 * STICK_RADIUS) * 0.5
+    let edge = STICK_PAD_SIZE * 0.5 + 24.0
+    let x = if place == STICK_BOTTOM_LEFT {
+        edge
+    } else if place == STICK_BOTTOM_RIGHT {
+        w - edge
+    } else {
+        w * 0.5
+    }
+    Pt { x: x, y: y }
 }
 
-/// A touch that starts this close to the joystick steers; any other touch draws.
-pub fn in_stick_zone(w: f32, h: f32, p: Pt) -> bool {
-    dist(p, stick_center(w, h)) <= STICK_RADIUS * 1.6
+/// Whether a touch at `p` takes the joystick: near a fixed joystick, or anywhere under the arena
+/// for a floating one. Any other touch draws.
+pub fn in_stick_zone(w: f32, h: f32, place: u64, p: Pt) -> bool {
+    if place == STICK_FLOATING {
+        let c = arena_circle(w, h)
+        return p.y > c.y + c.r
+    }
+    dist(p, stick_center(w, h, place)) <= STICK_RADIUS * 1.6
 }
 
-/// The push a finger at `p` gives: its offset from the base over the base's radius, at most 1.
-pub fn stick_push(w: f32, h: f32, p: Pt) -> Pt {
-    let c = stick_center(w, h)
-    let dx = (p.x - c.x) / STICK_RADIUS
-    let dy = (p.y - c.y) / STICK_RADIUS
+/// The push a finger at `p` gives a joystick centered at `origin`: the offset over the pad's
+/// radius, at most 1.
+pub fn stick_push(origin: Pt, p: Pt) -> Pt {
+    let dx = (p.x - origin.x) / STICK_RADIUS
+    let dy = (p.y - origin.y) / STICK_RADIUS
     let len = std.f32.hypot(dx, dy)
     if len > 1.0 { Pt { x: dx / len, y: dy / len } } else { Pt { x: dx, y: dy } }
+}
+
+pub fn stick_place_name(place: u64) -> str {
+    if place == STICK_BOTTOM_LEFT {
+        "Bottom left"
+    } else if place == STICK_BOTTOM_RIGHT {
+        "Bottom right"
+    } else if place == STICK_FLOATING {
+        "Floating"
+    } else {
+        "Bottom center"
+    }
+}
+
+pub fn set_stick_place(mut g: Arena, place: u64) {
+    if place >= STICK_PLACES { return }
+    g.stick_place = place
+    g.prefs_dirty = true
+}
+
+/// The settings as saved text: "Joystick: Bottom center".
+pub fn arena_prefs_text(g: Arena) -> str {
+    let s = "Joystick: "
+    s.push(stick_place_name(g.stick_place))
+    s.push("\n")
+    s
 }
 
 // ── Flow ──────────────────────────────────────────────────────────────────────────────────────
@@ -143,11 +200,12 @@ pub fn arena_clear(mut g: Arena) {
     g.move_y = 0.0
 }
 
-/// Sends a new circle in from a random point on the edge, aimed at where the player is now.
+/// Sends a new circle in from under the border at a random point, hidden until it crosses in,
+/// heading for the player.
 pub fn arena_spawn(mut g: Arena) {
     let angle = arena_next_unit(mut g) * std.f32.TAU
-    let x = std.f32.cos(angle)
-    let y = std.f32.sin(angle)
+    let x = std.f32.cos(angle) * (1.0 + ARENA_ENEMY_RADIUS)
+    let y = std.f32.sin(angle) * (1.0 + ARENA_ENEMY_RADIUS)
     let dx = g.px - x
     let dy = g.py - y
     let len = std.f32.max(std.f32.hypot(dx, dy), 0.001)
@@ -164,7 +222,8 @@ pub fn arena_pop_all(mut g: Arena, glyph: u64) {
     let hit: Vec<bool> = []
     let far: Vec<f32> = []
     for f in g.foes {
-        hit.push(f.glyph == glyph && !f.dying)
+        // Only circles whose center has come out from under the border can be popped.
+        hit.push(f.glyph == glyph && !f.dying && std.f32.hypot(f.x, f.y) <= 1.0)
         far.push(dist(Pt { x: f.x, y: f.y }, Pt { x: g.px, y: g.py }))
     }
     let ranks: Vec<u64> = []
@@ -239,14 +298,27 @@ pub fn arena_step(mut g: Arena, dt_in: f32) {
             kept.push(Foe { timer: f.timer - dt, ..f })
             continue
         }
-        let x = f.x + f.vx * dt
-        let y = f.y + f.vy * dt
+        // Turn toward the player, at most `turn_rate` degrees a second, keeping the speed.
+        let speed = std.f32.hypot(f.vx, f.vy)
+        let heading = std.f32.atan2(f.vy, f.vx)
+        let want = std.f32.atan2(g.py - f.y, g.px - f.x)
+        let diff = loop (d: f32 = want - heading) {
+            if d > std.f32.PI { continue(d - std.f32.TAU) }
+            if d < -std.f32.PI { continue(d + std.f32.TAU) }
+            break d
+        }
+        let most = g.turn_rate * std.f32.PI / 180.0 * dt
+        let turned = heading + std.f32.clamp(diff, -most, most)
+        let vx = std.f32.cos(turned) * speed
+        let vy = std.f32.sin(turned) * speed
+        let x = f.x + vx * dt
+        let y = f.y + vy * dt
         // Gone once it has crossed and is heading out past the edge.
-        if x * x + y * y > ARENA_LEAVE * ARENA_LEAVE && x * f.vx + y * f.vy > 0.0 { continue }
+        if x * x + y * y > ARENA_LEAVE * ARENA_LEAVE && x * vx + y * vy > 0.0 { continue }
         if dist(Pt { x: x, y: y }, Pt { x: g.px, y: g.py }) < ARENA_PLAYER_RADIUS + ARENA_ENEMY_RADIUS {
             hit_player = true
         }
-        kept.push(Foe { x: x, y: y, ..f })
+        kept.push(Foe { x: x, y: y, vx: vx, vy: vy, ..f })
     }
     g.foes = kept
     if hit_player { arena_finish(mut g) }
@@ -259,6 +331,8 @@ pub fn arena_row_name(row: u64) -> str {
         "Spawn Interval"
     } else if row == AROW_CROSS_TIME {
         "Cross Time"
+    } else if row == AROW_TURN_RATE {
+        "Turn Rate"
     } else {
         "Player Speed"
     }
@@ -269,6 +343,8 @@ pub fn arena_row_spec(row: u64) -> RowSpec {
         RowSpec { lo: 0.1, hi: 10.0, unit: "seconds" }
     } else if row == AROW_CROSS_TIME {
         RowSpec { lo: 0.5, hi: 60.0, unit: "seconds across the arena" }
+    } else if row == AROW_TURN_RATE {
+        RowSpec { lo: 0.0, hi: 1080.0, unit: "degrees per second" }
     } else {
         RowSpec { lo: 0.1, hi: 10.0, unit: "arena radii per second" }
     }
@@ -279,6 +355,8 @@ pub fn arena_row_value(g: Arena, row: u64) -> f32 {
         g.spawn_interval
     } else if row == AROW_CROSS_TIME {
         g.cross_time
+    } else if row == AROW_TURN_RATE {
+        g.turn_rate
     } else {
         g.player_speed
     }
@@ -292,6 +370,8 @@ pub fn arena_set_row(mut g: Arena, row: u64, v: f32) {
         g.spawn_timer = std.f32.min(g.spawn_timer, next)
     } else if row == AROW_CROSS_TIME {
         g.cross_time = next
+    } else if row == AROW_TURN_RATE {
+        g.turn_rate = next
     } else {
         g.player_speed = next
     }
@@ -301,6 +381,7 @@ pub fn arena_set_row(mut g: Arena, row: u64, v: f32) {
 pub fn arena_reset_settings(mut g: Arena) {
     g.spawn_interval = ARENA_SPAWN_SECONDS
     g.cross_time = ARENA_CROSS_SECONDS
+    g.turn_rate = ARENA_TURN_DEGREES
     g.player_speed = ARENA_PLAYER_SPEED
     g.settings_dirty = true
 }
@@ -312,7 +393,9 @@ pub fn arena_row_text(g: Arena, row: u64) -> str {
 pub fn arena_type_row(mut g: Arena, row: u64, typed: str) {
     if row >= ARENA_ROWS { return }
     let v = std.num.parse_f64(typed.trim().replace(",", ".")) ?? -1.0
-    if !(v > 0.0) || v > 1000000.0 { return }
+    // Turn Rate may be 0 (circles fly straight); every other value must be positive.
+    let floor_ok = if row == AROW_TURN_RATE { v >= 0.0 } else { v > 0.0 }
+    if !floor_ok || v > 1000000.0 { return }
     arena_set_row(mut g, row, v.to_f32())
 }
 
@@ -345,6 +428,16 @@ pub fn arena_load_saved(mut g: Arena, key: str, value: str) {
         g.settings_dirty = false
     } else if key == ARENA_BEST_KEY {
         g.best = std.num.parse_u64(value.trim()) ?? 0
+    } else if key == ARENA_SETTINGS_KEY {
+        for line in value.lines() {
+            let colon = line.find(":") ?? std.u64.MAX
+            if colon == std.u64.MAX { continue }
+            if line[0..colon].trim() != "Joystick" { continue }
+            let name = line[(colon + 1)..line.len()].trim()
+            for place in 0..STICK_PLACES {
+                if stick_place_name(place) == name { g.stick_place = place }
+            }
+        }
     }
 }
 
@@ -354,12 +447,12 @@ pub fn arena_on_screen(c: Circle, x: f32, y: f32) -> Pt {
     Pt { x: c.x + x * c.r, y: c.y + y * c.r }
 }
 
-/// The arena, its circles and the player, then the joystick. `knob` is where the finger holds
-/// the joystick's knob, or the base's center when no finger is on it.
-pub fn draw_arena(mut out: [u8], mut pen: Pen, g: Arena, w: f32, h: f32, knob: Pt) {
+/// The arena, its circles and the player, then the joystick. Circles outside the border are
+/// painted over, so they come out from under it. `stick` is the joystick's center and `knob`
+/// where the finger holds its knob; `show_stick` is false for a floating joystick nobody holds.
+pub fn draw_arena(mut out: [u8], mut pen: Pen, g: Arena, w: f32, h: f32, show_stick: bool, stick: Pt, knob: Pt) {
     let c = arena_circle(w, h)
     disc(mut out, mut pen, c.x, c.y, c.r, COLOR_ARENA)
-    ring(mut out, mut pen, c.x, c.y, c.r, 2.0, COLOR_BOUND)
     let pr = ARENA_PLAYER_RADIUS * c.r
     let p = arena_on_screen(c, g.px, g.py)
     disc(mut out, mut pen, p.x, p.y, pr, COLOR_PLAYER)
@@ -375,9 +468,14 @@ pub fn draw_arena(mut out: [u8], mut pen: Pen, g: Arena, w: f32, h: f32, knob: P
         let at = arena_on_screen(c, pop.x, pop.y)
         ring(mut out, mut pen, at.x, at.y, er * (1.0 + 0.6 * t), 4.0, (pop.color & 0xffffff00) | alpha)
     }
-    let s = stick_center(w, h)
-    let pad = STICK_PAD_SIZE * 0.5
-    image(mut out, mut pen, IMAGE_STICK_PAD, Rect { x: s.x - pad, y: s.y - pad, w: STICK_PAD_SIZE, h: STICK_PAD_SIZE })
-    let nub = STICK_KNOB_SIZE * 0.5
-    image(mut out, mut pen, IMAGE_STICK_KNOB, Rect { x: knob.x - nub, y: knob.y - nub, w: STICK_KNOB_SIZE, h: STICK_KNOB_SIZE })
+    // Paint over everything just outside the border, then draw the border on top.
+    let band = (ARENA_LEAVE + ARENA_ENEMY_RADIUS - 1.0) * c.r + 8.0
+    ring(mut out, mut pen, c.x, c.y, c.r + band * 0.5, band, COLOR_BG)
+    ring(mut out, mut pen, c.x, c.y, c.r, 2.0, COLOR_BOUND)
+    if show_stick {
+        let pad = STICK_PAD_SIZE * 0.5
+        image(mut out, mut pen, IMAGE_STICK_PAD, Rect { x: stick.x - pad, y: stick.y - pad, w: STICK_PAD_SIZE, h: STICK_PAD_SIZE })
+        let nub = STICK_KNOB_SIZE * 0.5
+        image(mut out, mut pen, IMAGE_STICK_KNOB, Rect { x: knob.x - nub, y: knob.y - nub, w: STICK_KNOB_SIZE, h: STICK_KNOB_SIZE })
+    }
 }

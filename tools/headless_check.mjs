@@ -254,6 +254,18 @@ async function openPage(search) {
 }
 await openPage('?game=glyph-arena');
 expectText('game link starts Glyph Arena', 'Debug');
+// Pause, Settings: pick a joystick place, see it saved, then go back to the middle.
+tap(W - 36, 36);
+expectText('Glyph Arena pause has Settings', 'Settings');
+tap(W / 2, H * 0.42 + 2 * 74 + 29);
+expectText('Settings screen', 'Joystick');
+tap(W / 2, H * 0.3 + 29);
+if (storage.get('glypharena.settings') !== 'Joystick: Bottom left\n') throw new Error(`joystick place not saved: ${storage.get('glypharena.settings')}`);
+tap(W / 2, H * 0.3 + 74 + 29);
+console.log(`ok  joystick place saved: ${JSON.stringify(storage.get('glypharena.settings'))}`);
+tap(W / 2, H * 0.3 + 4 * 74 + 29);
+expectText('Settings Back returns to pause', 'Paused');
+tap(W / 2, H * 0.42 + 29);
 const popsBefore = soundsPlayed;
 // The joystick sits centered under the arena (see arena_circle and stick_center in arena.blood).
 const arenaR = Math.min((W - 24) / 2, (H - 72 - 210) / 2);

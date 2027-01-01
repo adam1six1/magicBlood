@@ -110,6 +110,7 @@ pub fn mb_frame(handle: u64, dt: f32, mut out: [u8]) -> u32 {
     a.magic_blood.best_dirty = false
     a.arena.settings_dirty = false
     a.arena.best_dirty = false
+    a.arena.prefs_dirty = false
     let _ = std.hot.try_box_put(handle, move a)
     used.to_u32()
 }

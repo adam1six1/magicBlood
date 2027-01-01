@@ -35,7 +35,7 @@ test "the arena and joystick fit on the screen, joystick under the arena" {
     let sizes: Vec<(f32, f32)> = [(375.0, 667.0), (390.0, 844.0), (430.0, 932.0)]
     for size in sizes {
         let c = arena_circle(size.0, size.1)
-        let s = stick_center(size.0, size.1)
+        let s = stick_center(size.0, size.1, STICK_BOTTOM_CENTER)
         assert c.x - c.r >= 0.0 && c.x + c.r <= size.0
         assert c.y - c.r >= HUD_TOP - 0.01
         assert s.y - STICK_RADIUS > c.y + c.r
@@ -45,7 +45,7 @@ test "the arena and joystick fit on the screen, joystick under the arena" {
 
 test "the joystick moves the player, who stays inside the arena" {
     let a = quiet_arena()
-    let s = stick_center(a.w, a.h)
+    let s = stick_center(a.w, a.h, STICK_BOTTOM_CENTER)
     pointer_down(mut a, 5, Pt { x: s.x + STICK_RADIUS, y: s.y })
     arena_ticks(mut a, 0.5)
     assert a.arena.px > 0.45 && a.arena.px < 0.55
@@ -62,7 +62,7 @@ test "a finger steers while another draws" {
     let a = quiet_arena()
     let glyphs = all_glyphs()
     a.arena.foes.push(Foe { x: 0.0, y: -0.6, vx: 0.0, vy: 0.0, glyph: GLYPH_HLINE })
-    let s = stick_center(a.w, a.h)
+    let s = stick_center(a.w, a.h, STICK_BOTTOM_CENTER)
     pointer_down(mut a, 5, Pt { x: s.x, y: s.y + STICK_RADIUS })
     pointer_down(mut a, 6, Pt { x: 60.0, y: 300.0 })
     for i in 1..21 {
@@ -108,7 +108,7 @@ test "circles come in from the edge aimed at the player and leave past the far s
     a.arena.py = -0.2
     arena_spawn(mut a.arena)
     let f = a.arena.foes[0]
-    assert std.f32.abs(std.f32.hypot(f.x, f.y) - 1.0) < 0.001
+    assert std.f32.abs(std.f32.hypot(f.x, f.y) - (1.0 + ARENA_ENEMY_RADIUS)) < 0.001
     let aim = (0.3 - f.x) * f.vx + (-0.2 - f.y) * f.vy
     assert aim > 0.0
     assert std.f32.abs(std.f32.hypot(f.vx, f.vy) - 2.0 / ARENA_CROSS_SECONDS) < 0.001
@@ -123,12 +123,12 @@ test "circles come in from the edge aimed at the player and leave past the far s
 test "Glyph Arena keeps its own debug values and best score" {
     let a = quiet_arena()
     press_button(mut a, BUTTON_DEBUG)
-    assert debug_rows(a) == 3
+    assert debug_rows(a) == 4
     debug_type(mut a, AROW_CROSS_TIME, "6")
     assert a.arena.cross_time == 6.0
     assert a.arena.settings_dirty
     assert !a.magic_blood.settings_dirty
-    assert debug_settings_text(a) == "Spawn Interval: 1.2\nCross Time: 6\nPlayer Speed: 1\n"
+    assert debug_settings_text(a) == "Spawn Interval: 1.2\nCross Time: 6\nTurn Rate: 90\nPlayer Speed: 1\n"
     let b = App.new(390.0, 844.0, 1)
     load(mut b, ARENA_DEBUG_KEY, "Cross Time: 3\nSpawn Interval: 2")
     load(mut b, ARENA_BEST_KEY, "9")
@@ -163,7 +163,7 @@ test "the arena draws while playing and paused" {
 
 test "the joystick draws with its two pictures, the knob following the finger" {
     let a = quiet_arena()
-    let s = stick_center(a.w, a.h)
+    let s = stick_center(a.w, a.h, STICK_BOTTOM_CENTER)
     pointer_down(mut a, 5, Pt { x: s.x + 10.0, y: s.y })
     pointer_move(mut a, 5, Pt { x: s.x + 200.0, y: s.y })
     let buf: [u8; 32768] = [0u8; 32768]
@@ -183,4 +183,98 @@ test "the joystick draws with its two pictures, the knob following the finger" {
     assert pictures[0] == IMAGE_STICK_PAD && pictures[1] == IMAGE_STICK_KNOB
     // The knob stops at the pad's rim however far the finger goes.
     assert std.f32.abs(knob_x - (s.x + STICK_RADIUS)) < 1.0
+}
+
+test "a circle still under the border can't be popped; once its center is inside it can" {
+    let a = quiet_arena()
+    a.arena.foes.push(Foe { x: 1.05, y: 0.0, vx: 0.0, vy: 0.0, glyph: GLYPH_V })
+    arena_pop_all(mut a.arena, GLYPH_V)
+    arena_ticks(mut a, 0.2)
+    assert a.arena.foes.len() == 1
+    a.arena.foes[0].x = 0.95
+    arena_pop_all(mut a.arena, GLYPH_V)
+    arena_ticks(mut a, 0.2)
+    assert a.arena.foes.is_empty()
+}
+
+test "circles turn toward the player, no faster than the Turn Rate" {
+    let a = quiet_arena()
+    // Heading straight up, with the player off to the right: it bends right.
+    a.arena.px = 0.6
+    a.arena.py = 0.0
+    a.arena.foes.push(Foe { x: 0.0, y: 0.5, vx: 0.0, vy: -0.5, glyph: GLYPH_V })
+    tick(mut a, 0.05)
+    let f = a.arena.foes[0]
+    let turned = std.f32.atan2(f.vy, f.vx) - std.f32.atan2(-0.5, 0.0)
+    assert turned > 0.0
+    assert std.f32.abs(turned - 90.0 * std.f32.PI / 180.0 * 0.05) < 0.001
+    assert std.f32.abs(std.f32.hypot(f.vx, f.vy) - 0.5) < 0.001
+    // With a Turn Rate of 0 circles fly straight.
+    debug_type(mut a, AROW_TURN_RATE, "0")
+    assert a.arena.turn_rate == 0.0
+    let before = a.arena.foes[0]
+    tick(mut a, 0.05)
+    let after = a.arena.foes[0]
+    assert std.f32.abs(std.f32.atan2(after.vy, after.vx) - std.f32.atan2(before.vy, before.vx)) < 0.0001
+}
+
+test "a circle chasing a still player catches it" {
+    let a = quiet_arena()
+    a.arena.foes.push(Foe { x: -0.9, y: 0.3, vx: 0.0, vy: -0.5, glyph: GLYPH_V })
+    arena_ticks(mut a, 8.0)
+    assert a.screen == SCREEN_OVER
+}
+
+test "the pause screen opens Settings, which sets and saves the joystick's place" {
+    let a = quiet_arena()
+    press_button(mut a, BUTTON_PAUSE)
+    assert pause_buttons(a).len() == 4
+    tap_at(mut a, Pt { x: 195.0, y: pause_buttons_top(a) + 2.0 * 74.0 + 29.0 })
+    assert a.screen == SCREEN_SETTINGS
+    assert a.arena.stick_place == STICK_BOTTOM_CENTER
+    tap_at(mut a, Pt { x: 195.0, y: settings_buttons_top(a) + 29.0 })
+    assert a.arena.stick_place == STICK_BOTTOM_LEFT
+    assert a.arena.prefs_dirty
+    assert arena_prefs_text(a.arena) == "Joystick: Bottom left\n"
+    tap_at(mut a, Pt { x: 195.0, y: settings_buttons_top(a) + 4.0 * 74.0 + 29.0 })
+    assert a.screen == SCREEN_PAUSED
+    let b = App.new(390.0, 844.0, 1)
+    load(mut b, ARENA_SETTINGS_KEY, "Joystick: Floating")
+    assert b.arena.stick_place == STICK_FLOATING
+    // Magic Blood's pause screen has no Settings.
+    let m = App.new(390.0, 844.0, 1)
+    start_game(mut m)
+    press_button(mut m, BUTTON_PAUSE)
+    assert pause_buttons(m).len() == 3
+}
+
+test "the joystick sits where the setting says" {
+    let left = stick_center(390.0, 844.0, STICK_BOTTOM_LEFT)
+    let mid = stick_center(390.0, 844.0, STICK_BOTTOM_CENTER)
+    let right = stick_center(390.0, 844.0, STICK_BOTTOM_RIGHT)
+    assert left.x < mid.x && mid.x < right.x
+    assert left.x - STICK_PAD_SIZE * 0.5 >= 0.0 && right.x + STICK_PAD_SIZE * 0.5 <= 390.0
+    let a = quiet_arena()
+    set_stick_place(mut a.arena, STICK_BOTTOM_RIGHT)
+    pointer_down(mut a, 5, right)
+    assert a.stick_id == 5
+    pointer_up(mut a, 5, right)
+    pointer_down(mut a, 6, mid)
+    assert a.stick_id == NO_POINTER
+}
+
+test "a floating joystick appears where the thumb lands under the arena" {
+    let a = quiet_arena()
+    set_stick_place(mut a.arena, STICK_FLOATING)
+    let c = arena_circle(a.w, a.h)
+    let thumb = Pt { x: 80.0, y: c.y + c.r + 60.0 }
+    // A touch in the arena draws; a touch under it takes the joystick, centered there.
+    pointer_down(mut a, 4, Pt { x: 195.0, y: c.y })
+    assert a.stick_id == NO_POINTER
+    pointer_cancel(mut a, 4)
+    pointer_down(mut a, 5, thumb)
+    assert a.stick_id == 5
+    assert a.arena.move_x == 0.0 && a.arena.move_y == 0.0
+    pointer_move(mut a, 5, Pt { x: thumb.x, y: thumb.y - STICK_RADIUS })
+    assert std.f32.abs(a.arena.move_y + 1.0) < 0.0001
 }

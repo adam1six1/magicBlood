@@ -15,7 +15,7 @@ Enemies are squares hanging from balloons, sliding down from behind the ceiling.
 
 ## Glyph Arena
 
-A top-down round arena. Steer your circle with the joystick under the arena. Circles with symbols come in from the edge, aimed at you. Draw a symbol with another finger to pop every circle showing it; if one touches you, the run is over.
+A top-down round arena. Steer your circle with the joystick under the arena. Circles with symbols come out from under the border and chase you. Draw a symbol with another finger to pop every circle showing it; if one touches you, the run is over. Settings on the pause screen moves the joystick: bottom left, center or right, or floating (it appears wherever your thumb lands under the arena).
 
 The joystick art is from Kenney's Mobile Controls (www.kenney.nl), CC0; see `web/art/License.txt`.
 

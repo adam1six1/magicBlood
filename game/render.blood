@@ -121,14 +121,14 @@ pub fn shade(mut out: [u8], mut pen: Pen, a: App) {
 pub fn draw_game(mut out: [u8], mut pen: Pen, a: App) {
     if a.current == GAME_MAGIC_BLOOD { draw_field(mut out, mut pen, a.magic_blood) }
     if a.current == GAME_ARENA {
-        let knob = if a.stick_id != NO_POINTER {
-            let push = stick_push(a.w, a.h, a.stick_at)
-            let c = stick_center(a.w, a.h)
-            Pt { x: c.x + push.x * STICK_RADIUS, y: c.y + push.y * STICK_RADIUS }
-        } else {
-            stick_center(a.w, a.h)
-        }
-        draw_arena(mut out, mut pen, a.arena, a.w, a.h, knob)
+        let held = a.stick_id != NO_POINTER
+        let place = a.arena.stick_place
+        let center = if held { a.stick_origin } else { stick_center(a.w, a.h, place) }
+        let push = if held { stick_push(center, a.stick_at) } else { Pt { x: 0.0, y: 0.0 } }
+        let knob = Pt { x: center.x + push.x * STICK_RADIUS, y: center.y + push.y * STICK_RADIUS }
+        // A floating joystick shows only while a thumb holds it.
+        let show = held || place != STICK_FLOATING
+        draw_arena(mut out, mut pen, a.arena, a.w, a.h, show, center, knob)
     }
 }
 
@@ -149,6 +149,19 @@ pub fn game_requests(mut out: [u8], mut pen: Pen, a: App) {
     }
     if g.settings_dirty { save(mut out, mut pen, ARENA_DEBUG_KEY, arena_settings_text(g)) }
     if g.best_dirty { save(mut out, mut pen, ARENA_BEST_KEY, "${g.best}") }
+    if g.prefs_dirty { save(mut out, mut pen, ARENA_SETTINGS_KEY, arena_prefs_text(g)) }
+}
+
+pub fn pause_label(b: u64) -> str {
+    if b == BUTTON_RESUME {
+        "Resume"
+    } else if b == BUTTON_RETRY {
+        "Retry"
+    } else if b == BUTTON_SETTINGS {
+        "Settings"
+    } else {
+        "Quit to home"
+    }
 }
 
 /// Writes the whole frame into `out` and returns how many bytes it used.
@@ -184,10 +197,22 @@ pub fn render(mut out: [u8], a: App) -> u64 {
         draw_score(mut out, mut pen, a)
         shade(mut out, mut pen, a)
         text(mut out, mut pen, mid, a.h * 0.3, 44.0, COLOR_TEXT, ALIGN_CENTER, "Paused")
-        let top = pause_buttons_top(a)
-        draw_button(mut out, mut pen, button_rect(a, top, 0), "Resume")
-        draw_button(mut out, mut pen, button_rect(a, top, 1), "Retry")
-        draw_button(mut out, mut pen, button_rect(a, top, 2), "Quit to home")
+        let buttons = pause_buttons(a)
+        for i in 0..buttons.len() {
+            draw_button(mut out, mut pen, button_rect(a, pause_buttons_top(a), i), pause_label(buttons[i]))
+        }
+    } else if a.screen == SCREEN_SETTINGS {
+        draw_game(mut out, mut pen, a)
+        shade(mut out, mut pen, a)
+        text(mut out, mut pen, mid, settings_buttons_top(a) - 90.0, 36.0, COLOR_TEXT, ALIGN_CENTER, "Settings")
+        text(mut out, mut pen, mid, settings_buttons_top(a) - 30.0, 18.0, COLOR_DIM, ALIGN_CENTER, "Joystick")
+        for place in 0..STICK_PLACES {
+            let r = button_rect(a, settings_buttons_top(a), place)
+            draw_button(mut out, mut pen, r, stick_place_name(place))
+            // The chosen place has a bright edge.
+            if place == a.arena.stick_place { box_outline(mut out, mut pen, r, 14.0, 3.0, COLOR_TEXT) }
+        }
+        draw_button(mut out, mut pen, button_rect(a, settings_buttons_top(a), STICK_PLACES), "Back")
     } else if a.screen == SCREEN_DEBUG {
         draw_game(mut out, mut pen, a)
         shade(mut out, mut pen, a)

@@ -152,7 +152,7 @@ test "the best score is kept, saved and shown" {
 
 test "saved values come back by key, and the debug key is the one used before" {
     assert MB_DEBUG_KEY == "magicblood.debug"
-    assert storage_keys() == "magicblood.debug\nmagicblood.best\nglypharena.debug\nglypharena.best"
+    assert storage_keys() == "magicblood.debug\nmagicblood.best\nglypharena.debug\nglypharena.best\nglypharena.settings"
     let a = App.new(390.0, 844.0, 7)
     load(mut a, MB_BEST_KEY, "42")
     load(mut a, MB_DEBUG_KEY, "Grey Fall Time: 6\nRamp Every: 12")
