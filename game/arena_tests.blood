@@ -128,15 +128,15 @@ test "Glyph Arena keeps its own debug values and best score" {
     assert a.arena.settings_dirty
     assert !a.magic_blood.settings_dirty
     let text = debug_settings_text(a)
-    let want: [str; 4] = ["Spawn Interval: 1.2\n", "Cross Time: 6\n", "Turn Rate: 90\n", "Player Speed: 1\n"]
+    let want: [str; 5] = ["Special Chance: 5\n", "Cross Time: 6\n", "Turn Rate: 90\n", "Player Speed: 1\n", "Spawn Cap: Time | × 0.08 | + 3 | Min 10\n"]
     for line in want { assert text.contains(line) }
     let b = App.new(390.0, 844.0, 1)
-    load(mut b, ARENA_DEBUG_KEY, "Cross Time: 3\nSpawn Interval: 2")
+    load(mut b, ARENA_DEBUG_KEY, "Cross Time: 3\nSpecial Chance: 20")
     load(mut b, ARENA_BEST_KEY, "9")
     assert gav(b.arena, AROW_CROSS_TIME) == 3.0
-    assert gav(b.arena, AROW_SPAWN_INTERVAL) == 2.0
+    assert gav(b.arena, AROW_SPECIAL_CHANCE) == 20.0
     assert b.arena.best == 9
-    assert mbv(b.magic_blood, ROW_SPAWN_INTERVAL) == SPAWN_SECONDS
+    assert mbv(b.magic_blood, ROW_SPECIAL_CHANCE) == SPECIAL_CHANCE * 100.0
     reset_all_settings(mut b)
     assert gav(b.arena, AROW_CROSS_TIME) == ARENA_CROSS_SECONDS
 }
@@ -295,5 +295,26 @@ test "Glyph Arena tools: invincible, sizes and spawning a chosen symbol" {
     let items = debug_items(a)
     let spawns: u64 = 0
     for it in items { if it.kind == ITEM_ACTION { spawns += 1 } }
-    assert spawns == 5
+    assert spawns == 6
+}
+
+test "special circles carry only the special glyph and move at their own speed" {
+    let a = quiet_arena()
+    arena_set_row(mut a.arena, AROW_SPECIAL_CHANCE, 100.0)
+    arena_spawn(mut a.arena)
+    let f = a.arena.foes[0]
+    assert f.glyph == GLYPH_SPECIAL
+    assert std.f32.abs(std.f32.hypot(f.vx, f.vy) - 2.0 / ARENA_CROSS_SECONDS * SPECIAL_SPEED) < 0.001
+    arena_set_row(mut a.arena, AROW_SPECIAL_CHANCE, 0.0)
+    for _ in 0..40 { arena_spawn(mut a.arena) }
+    let specials: u64 = 0
+    for g in a.arena.foes { if g.glyph == GLYPH_SPECIAL { specials += 1 } }
+    assert specials == 1
+}
+
+test "Glyph Arena fills up to its cap" {
+    let a = App.new(390.0, 844.0, 5)
+    open_link(mut a, "glyph-arena")
+    arena_ticks(mut a, 0.6)
+    assert live_foes(a.arena) == 3
 }

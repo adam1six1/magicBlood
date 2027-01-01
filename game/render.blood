@@ -4,6 +4,13 @@ namespace magicblood
 pub fn draw_glyph(mut out: [u8], mut pen: Pen, glyph: u64, c: Pt, r: f32) {
     let s = r * 0.5
     let width = std.f32.max(r * 0.16, 4.0)
+    if glyph == GLYPH_SPECIAL {
+        // Its traced shape, a little bigger than the simple symbols since it has more to show.
+        let pts: Vec<Pt> = []
+        for p in special_shape() { pts.push(Pt { x: c.x + p.x * r * 1.25, y: c.y + p.y * r * 1.25 }) }
+        polyline(mut out, mut pen, pts.view_of(), std.f32.max(r * 0.11, 3.0), COLOR_GLYPH)
+        return
+    }
     if glyph == GLYPH_HLINE {
         let pts: [Pt; 2] = [Pt { x: c.x - s, y: c.y }, Pt { x: c.x + s, y: c.y }]
         polyline(mut out, mut pen, pts, width, COLOR_GLYPH)
@@ -264,6 +271,8 @@ pub fn render(mut out: [u8], a: App) -> u64 {
             if place == a.arena.stick_place { box_outline(mut out, mut pen, r, 14.0, 3.0, COLOR_TEXT) }
         }
         draw_button(mut out, mut pen, button_rect(a, settings_buttons_top(a), STICK_PLACES), "Back")
+    } else if a.screen == SCREEN_BLOCKS {
+        draw_blocks(mut out, mut pen, a)
     } else if a.screen == SCREEN_DEBUG {
         draw_game(mut out, mut pen, a)
         shade(mut out, mut pen, a)

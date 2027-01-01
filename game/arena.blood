@@ -6,8 +6,6 @@
 /// sizes are the same on any phone.
 namespace magicblood
 
-/// Seconds between new circles.
-pub const ARENA_SPAWN_SECONDS: f32 = 1.2
 /// Seconds a circle takes to cross the whole arena (its width, 2 units).
 pub const ARENA_CROSS_SECONDS: f32 = 4.0
 /// How fast a circle turns toward the player, in degrees per second.
@@ -41,18 +39,20 @@ pub const ARENA_BEST_KEY: str = "glypharena.best"
 /// Glyph Arena's settings (the Settings screen, not the debug menu): where the joystick sits.
 pub const ARENA_SETTINGS_KEY: str = "glypharena.settings"
 
-// Glyph Arena's value ids; the first four keep their old ids and names so saved values load.
-pub const AROW_SPAWN_INTERVAL: u64 = 0
-pub const AROW_CROSS_TIME: u64 = 1
-pub const AROW_TURN_RATE: u64 = 2
+// Glyph Arena's value ids. Saved text goes by name, so ids can change freely.
+pub const AROW_CROSS_TIME: u64 = 0
+pub const AROW_TURN_RATE: u64 = 1
+pub const AROW_CIRCLE_SIZE: u64 = 2
 pub const AROW_PLAYER_SPEED: u64 = 3
-pub const AROW_CIRCLE_SIZE: u64 = 4
-pub const AROW_PLAYER_SIZE: u64 = 5
-pub const AROW_STAGGER: u64 = 6
-pub const AROW_PITCH_STEP: u64 = 7
+pub const AROW_PLAYER_SIZE: u64 = 4
+pub const AROW_STAGGER: u64 = 5
+pub const AROW_PITCH_STEP: u64 = 6
+pub const AROW_REGULAR_SPEED: u64 = 7
+pub const AROW_SPECIAL_CHANCE: u64 = 8
+pub const AROW_SPECIAL_SPEED: u64 = 9
 /// The shared rows (`shared_tune`) start here.
-pub const AROW_SHARED: u64 = 8
-pub const ARENA_ROWS: u64 = 18
+pub const AROW_SHARED: u64 = 10
+pub const ARENA_ROWS: u64 = 21
 
 /// Where the joystick sits. Floating: it appears wherever a thumb first touches under the arena.
 pub const STICK_BOTTOM_LEFT: u64 = 0
@@ -92,6 +92,11 @@ pub struct Arena {
     rng: u64 = 0x2545f4914f6cdd1d
     /// Debug-menu values by id (see `arena_tune`); the page saves them on the device.
     tune: Vec<f32> = []
+    /// The difficulty stacks (see `blocks.blood`); saved with the debug values.
+    stacks: Vec<Vec<Block>> = []
+    cap_now: f32 = 3.0
+    speed_now: f32 = 1.0
+    gap_now: f32 = 0.2
     settings_dirty: bool = false
     /// Seconds this run has lasted, for the stats.
     alive_time: f32 = 0.0
@@ -101,7 +106,7 @@ pub struct Arena {
 }
 
 pub fn Arena.new(seed: u64) -> Arena {
-    Arena { rng: seed | 1, tune: tune_defaults(arena_tunes()) }
+    Arena { rng: seed | 1, tune: tune_defaults(arena_tunes()), stacks: default_stacks() }
 }
 
 /// Glyph Arena's value `id`.
@@ -210,6 +215,24 @@ pub fn arena_start(mut g: Arena) {
     g.over = false
     g.spawn_timer = 0.0
     g.alive_time = 0.0
+    arena_difficulty(mut g)
+}
+
+/// The difficulty values for this moment of the run, from their stacks.
+pub fn arena_difficulty(mut g: Arena) {
+    let v = Vars { time: g.alive_time, score: g.score.to_f32(), kills: g.score.to_f32() }
+    g.cap_now = diff_value(g.stacks.view_of(), DIFF_CAP, v)
+    g.speed_now = diff_value(g.stacks.view_of(), DIFF_SPEED, v)
+    g.gap_now = diff_value(g.stacks.view_of(), DIFF_GAP, v)
+}
+
+/// Circles still coming (popping ones don't count toward the cap).
+pub fn live_foes(g: Arena) -> u64 {
+    let n: u64 = 0
+    for f in g.foes {
+        if !f.dying { n += 1 }
+    }
+    n
 }
 
 pub fn arena_clear(mut g: Arena) {
@@ -224,7 +247,9 @@ pub fn arena_clear(mut g: Arena) {
 /// heading for the player.
 pub fn arena_spawn(mut g: Arena) {
     let angle = arena_next_unit(mut g) * std.f32.TAU
-    arena_spawn_glyph(mut g, angle, GLYPH_NONE)
+    // Special Chance (%) of circles carry the special glyph instead.
+    let special = arena_next_unit(mut g) * 100.0 < gav(g, AROW_SPECIAL_CHANCE)
+    arena_spawn_glyph(mut g, angle, if special { GLYPH_SPECIAL } else { GLYPH_NONE })
 }
 
 /// A new circle from under the border at `angle`, showing `glyph` (or a random symbol for
@@ -235,7 +260,9 @@ pub fn arena_spawn_glyph(mut g: Arena, angle: f32, glyph: u64) {
     let dx = g.px - x
     let dy = g.py - y
     let len = std.f32.max(std.f32.hypot(dx, dy), 0.001)
-    let speed = 2.0 / gav(g, AROW_CROSS_TIME)
+    // The shared base speed (Cross Time times the difficulty's Base Speed), times this kind's own.
+    let mult = if glyph == GLYPH_SPECIAL { gav(g, AROW_SPECIAL_SPEED) } else { gav(g, AROW_REGULAR_SPEED) }
+    let speed = 2.0 / gav(g, AROW_CROSS_TIME) * g.speed_now * mult
     let glyphs = all_glyphs()
     let pick = std.num.min((arena_next_unit(mut g) * glyphs.len().to_f32()).to_u64(), glyphs.len() - 1)
     let shown = if glyph == GLYPH_NONE { glyphs[pick] } else { glyph }
@@ -309,11 +336,13 @@ pub fn arena_step(mut g: Arena, dt_in: f32) {
         g.py = ny
     }
 
+    arena_difficulty(mut g)
+    // Spawn while there's room under the cap, one every Spawn Gap.
     if !ga_on(g, SH_PAUSE_SPAWN) {
-        g.spawn_timer -= dt
-        if g.spawn_timer <= 0.0 {
+        g.spawn_timer = std.f32.max(g.spawn_timer - dt, 0.0)
+        if g.spawn_timer <= 0.0 && live_foes(g).to_f32() < std.f32.floor(g.cap_now) {
             arena_spawn(mut g)
-            g.spawn_timer += gav(g, AROW_SPAWN_INTERVAL)
+            g.spawn_timer = g.gap_now
         }
     }
     let touch = player_radius(g) + circle_radius(g)
@@ -363,10 +392,14 @@ pub fn arena_step(mut g: Arena, dt_in: f32) {
 // ── Debug values ──────────────────────────────────────────────────────────────────────────────
 
 pub fn arena_tune(id: u64) -> Tune {
-    if id == AROW_SPAWN_INTERVAL {
-        Tune { section: "Spawning", name: "Spawn Interval", unit: "seconds between circles", lo: 0.1, hi: 10.0, def: ARENA_SPAWN_SECONDS }
-    } else if id == AROW_CROSS_TIME {
-        Tune { section: "Circles", name: "Cross Time", unit: "seconds across the arena", lo: 0.5, hi: 60.0, def: ARENA_CROSS_SECONDS }
+    if id == AROW_CROSS_TIME {
+        Tune { section: "Circles", name: "Cross Time", unit: "seconds across the arena at speed 1", lo: 0.5, hi: 60.0, def: ARENA_CROSS_SECONDS }
+    } else if id == AROW_REGULAR_SPEED {
+        Tune { section: "Regular", name: "Regular Speed", unit: "times the base speed", lo: 0.1, hi: 5.0, def: 1.0 }
+    } else if id == AROW_SPECIAL_CHANCE {
+        Tune { section: "Special", name: "Special Chance", unit: "% of spawns", lo: 0.0, hi: 100.0, def: SPECIAL_CHANCE * 100.0 }
+    } else if id == AROW_SPECIAL_SPEED {
+        Tune { section: "Special", name: "Special Speed", unit: "times the base speed", lo: 0.1, hi: 5.0, def: SPECIAL_SPEED }
     } else if id == AROW_TURN_RATE {
         Tune { section: "Circles", name: "Turn Rate", unit: "degrees per second", lo: 0.0, hi: 1080.0, def: ARENA_TURN_DEGREES }
     } else if id == AROW_CIRCLE_SIZE {
@@ -395,25 +428,36 @@ pub fn arena_order() -> Vec<u64> {
     [
         AROW_SHARED + SH_TIME_SCALE, AROW_SHARED + SH_INVINCIBLE, AROW_SHARED + SH_PAUSE_SPAWN,
         AROW_SHARED + SH_HITBOXES, AROW_SHARED + SH_STATS,
-        AROW_SPAWN_INTERVAL,
         AROW_CROSS_TIME, AROW_TURN_RATE, AROW_CIRCLE_SIZE,
         AROW_PLAYER_SPEED, AROW_PLAYER_SIZE,
         AROW_STAGGER, AROW_PITCH_STEP,
         AROW_SHARED + SH_TILT, AROW_SHARED + SH_MIN_STROKE, AROW_SHARED + SH_STRAIGHT,
-        AROW_SHARED + SH_DEPTH, AROW_SHARED + SH_BEND,
+        AROW_SHARED + SH_DEPTH, AROW_SHARED + SH_BEND, AROW_SHARED + SH_SPECIAL_MATCH,
     ]
+}
+
+/// The Enemies page's values: a section per kind.
+pub fn arena_enemy_order() -> Vec<u64> {
+    [AROW_REGULAR_SPEED, AROW_SPECIAL_CHANCE, AROW_SPECIAL_SPEED]
+}
+
+/// Every value, for the saved text and Copy.
+pub fn arena_all_order() -> Vec<u64> {
+    let all = arena_order()
+    for id in arena_enemy_order() { all.push(id) }
+    all
 }
 
 pub fn arena_set_row(mut g: Arena, id: u64, v: f32) {
     if id >= ARENA_ROWS { return }
     let next = tune_fix(arena_tune(id), v)
     g.tune[id] = next
-    if id == AROW_SPAWN_INTERVAL { g.spawn_timer = std.f32.min(g.spawn_timer, next) }
     g.settings_dirty = true
 }
 
 pub fn arena_reset_settings(mut g: Arena) {
     g.tune = tune_defaults(arena_tunes())
+    g.stacks = default_stacks()
     g.settings_dirty = true
 }
 
@@ -425,11 +469,15 @@ pub fn arena_type_row(mut g: Arena, id: u64, typed: str) {
 }
 
 pub fn arena_settings_text(g: Arena) -> str {
-    tunes_text(arena_tunes(), g.tune.view_of(), arena_order().view_of())
+    let s = tunes_text(arena_tunes(), g.tune.view_of(), arena_all_order().view_of())
+    s.push(stacks_text(g.stacks.view_of()))
+    s
 }
 
 pub fn arena_load_settings(mut g: Arena, text: str) {
     for (id, v) in tunes_read(arena_tunes(), text) { arena_set_row(mut g, id, v) }
+    load_stacks(mut g.stacks, text)
+    g.settings_dirty = true
 }
 
 pub fn arena_load_saved(mut g: Arena, key: str, value: str) {

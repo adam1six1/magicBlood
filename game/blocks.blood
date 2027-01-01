@@ -1,0 +1,271 @@
+/// Difficulty blocks (Adam, Jan 1): each difficulty value (spawn cap, base speed, spawn gap) is a
+/// vertical stack of blocks run top to bottom on a running value, like a calculator tape. The
+/// first block is the start (Time in seconds, Score, Kills or a number); each block after is one
+/// step with a slot for a number or a variable. This file holds the stacks, running them, and
+/// writing and reading them as text; the editor screen is in `block_editor.blood`.
+namespace magicblood
+
+// Block kinds.
+pub const BK_START: u64 = 0
+pub const BK_ADD: u64 = 1
+pub const BK_SUB: u64 = 2
+pub const BK_MUL: u64 = 3
+pub const BK_DIV: u64 = 4
+pub const BK_MIN: u64 = 5
+pub const BK_MAX: u64 = 6
+pub const BK_CLAMP: u64 = 7
+pub const BK_ROUND: u64 = 8
+pub const BK_POWER: u64 = 9
+/// The step kinds, in the palette's order.
+pub fn step_kinds() -> Vec<u64> { [BK_ADD, BK_SUB, BK_MUL, BK_DIV, BK_MIN, BK_MAX, BK_CLAMP, BK_ROUND, BK_POWER] }
+
+// What a slot holds.
+pub const VAR_NUMBER: u64 = 0
+pub const VAR_TIME: u64 = 1
+pub const VAR_SCORE: u64 = 2
+pub const VAR_KILLS: u64 = 3
+pub const VAR_COUNT: u64 = 4
+
+/// The most blocks in one stack, start included.
+pub const MAX_BLOCKS: u64 = 8
+
+/// One block. `var` says what the first slot holds (a variable, or the number `a`); Clamp's
+/// second slot is always the number `b`.
+@derive(Copy, Eq)
+pub struct Block { kind: u64, var: u64 = VAR_NUMBER, a: f32 = 0.0, b: f32 = 0.0 }
+
+/// The values a stack can read.
+@derive(Copy)
+pub struct Vars { time: f32 = 0.0, score: f32 = 0.0, kills: f32 = 0.0 }
+
+// The difficulty values, in the menu's order.
+pub const DIFF_CAP: u64 = 0
+pub const DIFF_SPEED: u64 = 1
+pub const DIFF_GAP: u64 = 2
+pub const DIFF_COUNT: u64 = 3
+
+pub fn diff_name(d: u64) -> str {
+    if d == DIFF_CAP { "Spawn Cap" } else if d == DIFF_SPEED { "Base Speed" } else { "Spawn Gap" }
+}
+
+pub fn diff_unit(d: u64) -> str {
+    if d == DIFF_CAP { "enemies on screen at most" } else if d == DIFF_SPEED { "times the base fall speed" } else { "seconds between spawns" }
+}
+
+/// The range a difficulty value is held in, whatever its stack works out.
+pub fn diff_limits(d: u64) -> (f32, f32) {
+    if d == DIFF_CAP { (1.0, 50.0) } else if d == DIFF_SPEED { (0.1, 10.0) } else { (0.02, 10.0) }
+}
+
+/// The default stacks. Spawn cap climbs from 3 to 10 over about 90 seconds; base speed stays at
+/// 1 (today's fall speeds); spawns stream in 0.2 s apart.
+pub fn default_stack(d: u64) -> Vec<Block> {
+    if d == DIFF_CAP {
+        [
+            Block { kind: BK_START, var: VAR_TIME },
+            Block { kind: BK_MUL, a: 0.08 },
+            Block { kind: BK_ADD, a: 3.0 },
+            Block { kind: BK_MIN, a: 10.0 },
+        ]
+    } else if d == DIFF_SPEED {
+        [Block { kind: BK_START, a: 1.0 }]
+    } else {
+        [Block { kind: BK_START, a: 0.2 }]
+    }
+}
+
+pub fn default_stacks() -> Vec<Vec<Block>> {
+    let all: Vec<Vec<Block>> = []
+    for d in 0..DIFF_COUNT { all.push(default_stack(d)) }
+    all
+}
+
+pub fn slot_value(b: Block, v: Vars) -> f32 {
+    if b.var == VAR_TIME { v.time } else if b.var == VAR_SCORE { v.score } else if b.var == VAR_KILLS { v.kills } else { b.a }
+}
+
+/// Runs a stack top to bottom. A step that can't be worked out (dividing by 0, a power with no
+/// real answer) leaves the running value as it was.
+pub fn run_stack(stack: [Block], v: Vars) -> f32 {
+    if stack.len() == 0 { return 0.0 }
+    let x = slot_value(stack[0], v)
+    for i in 1..stack.len() {
+        let b = stack[i]
+        let s = slot_value(b, v)
+        let next = if b.kind == BK_ADD {
+            x + s
+        } else if b.kind == BK_SUB {
+            x - s
+        } else if b.kind == BK_MUL {
+            x * s
+        } else if b.kind == BK_DIV {
+            if s == 0.0 { x } else { x / s }
+        } else if b.kind == BK_MIN {
+            std.f32.min(x, s)
+        } else if b.kind == BK_MAX {
+            std.f32.max(x, s)
+        } else if b.kind == BK_CLAMP {
+            std.f32.clamp(x, std.f32.min(b.a, b.b), std.f32.max(b.a, b.b))
+        } else if b.kind == BK_ROUND {
+            std.f32.round(x)
+        } else {
+            std.f32.pow(x, s)
+        }
+        // Keep only real, finite answers.
+        if next == next && next < 1000000000.0 && next > -1000000000.0 { x = next }
+    }
+    x
+}
+
+/// A difficulty value now: its stack's answer held inside the value's range.
+pub fn diff_value(stacks: [Vec<Block>], d: u64, v: Vars) -> f32 {
+    let (lo, hi) = diff_limits(d)
+    std.f32.clamp(run_stack(stacks[d].view_of(), v), lo, hi)
+}
+
+// ── Text ──────────────────────────────────────────────────────────────────────────────────────
+
+pub fn kind_symbol(k: u64) -> str {
+    if k == BK_ADD {
+        "+"
+    } else if k == BK_SUB {
+        "−"
+    } else if k == BK_MUL {
+        "×"
+    } else if k == BK_DIV {
+        "÷"
+    } else if k == BK_MIN {
+        "Min"
+    } else if k == BK_MAX {
+        "Max"
+    } else if k == BK_CLAMP {
+        "Clamp"
+    } else if k == BK_ROUND {
+        "Round"
+    } else if k == BK_POWER {
+        "Power"
+    } else {
+        ""
+    }
+}
+
+pub fn var_name(var: u64) -> str {
+    if var == VAR_TIME { "Time" } else if var == VAR_SCORE { "Score" } else if var == VAR_KILLS { "Kills" } else { "Number" }
+}
+
+/// A number as text: up to three decimals, no trailing zeros, a minus sign when negative.
+pub fn num_text(x: f32) -> str {
+    let body = trim_number(fixed(std.f32.abs(x), 3))
+    if x < 0.0 && body != "0" { "-${body}" } else { body }
+}
+
+pub fn slot_text(b: Block) -> str {
+    if b.var == VAR_NUMBER { num_text(b.a) } else { var_name(b.var).clone() }
+}
+
+/// One block as text: "Time", "× 0.08", "Clamp 1 10", "Round".
+pub fn block_text(b: Block) -> str {
+    if b.kind == BK_START { return slot_text(b) }
+    if b.kind == BK_ROUND { return kind_symbol(b.kind).clone() }
+    if b.kind == BK_CLAMP { return "Clamp ${num_text(b.a)} ${num_text(b.b)}" }
+    "${kind_symbol(b.kind)} ${slot_text(b)}"
+}
+
+/// A stack as one line, blocks separated by " | ": "Time | × 0.08 | + 3 | Min 10".
+pub fn stack_text(stack: [Block]) -> str {
+    let s = ""
+    for i in 0..stack.len() {
+        if i > 0 { s.push(" | ") }
+        s.push(block_text(stack[i]))
+    }
+    s
+}
+
+/// Every difficulty stack as "Name: stack" lines, for the saved text and Copy.
+pub fn stacks_text(stacks: [Vec<Block>]) -> str {
+    let s = ""
+    for d in 0..DIFF_COUNT {
+        s.push(diff_name(d))
+        s.push(": ")
+        s.push(stack_text(stacks[d].view_of()))
+        s.push("\n")
+    }
+    s
+}
+
+priv fn read_slot(t: str) -> Option<Block> {
+    let w = t.trim()
+    for var in 1..VAR_COUNT {
+        if w == var_name(var) { return .Some(Block { kind: BK_START, var: var }) }
+    }
+    let clean = w.replace(",", ".").replace("−", "-")
+    let n = std.num.parse_f64(clean) ?? 1000000000000.0
+    if n > 1000000.0 || n < -1000000.0 { return .None }
+    .Some(Block { kind: BK_START, a: n.to_f32() })
+}
+
+/// Reads one block's text (see `block_text`). Accepts - * x / for − × ÷ too.
+pub fn read_block(t: str, first: bool) -> Option<Block> {
+    let w = t.trim()
+    if first { return read_slot(w) }
+    if w == "Round" { return .Some(Block { kind: BK_ROUND }) }
+    let space = w.find(" ") ?? std.u64.MAX
+    if space == std.u64.MAX { return .None }
+    let head = w[0..space].trim()
+    let rest = w[(space + 1)..w.len()].trim()
+    let kind = if head == "+" {
+        BK_ADD
+    } else if head == "−" || head == "-" {
+        BK_SUB
+    } else if head == "×" || head == "*" || head == "x" {
+        BK_MUL
+    } else if head == "÷" || head == "/" {
+        BK_DIV
+    } else if head == "Min" {
+        BK_MIN
+    } else if head == "Max" {
+        BK_MAX
+    } else if head == "Clamp" {
+        BK_CLAMP
+    } else if head == "Power" {
+        BK_POWER
+    } else {
+        return .None
+    }
+    if kind == BK_CLAMP {
+        let gap = rest.find(" ") ?? std.u64.MAX
+        if gap == std.u64.MAX { return .None }
+        let .Some(lo) = read_slot(rest[0..gap]) else { return .None }
+        let .Some(hi) = read_slot(rest[(gap + 1)..rest.len()]) else { return .None }
+        if lo.var != VAR_NUMBER || hi.var != VAR_NUMBER { return .None }
+        return .Some(Block { kind: BK_CLAMP, a: lo.a, b: hi.a })
+    }
+    let .Some(slot) = read_slot(rest) else { return .None }
+    .Some(Block { kind: kind, ..slot })
+}
+
+/// Reads a stack line ("Time | × 0.08"). Returns nothing if any block can't be read.
+pub fn read_stack(line: str) -> Option<Vec<Block>> {
+    let blocks: Vec<Block> = []
+    for part in line.split(" | ") {
+        if blocks.len() >= MAX_BLOCKS { return .None }
+        let .Some(b) = read_block(part, blocks.is_empty()) else { return .None }
+        blocks.push(b)
+    }
+    if blocks.is_empty() { return .None }
+    .Some(blocks)
+}
+
+/// Applies every "Name: stack" line in `text` that names a difficulty value and reads cleanly.
+pub fn load_stacks(mut stacks: Vec<Vec<Block>>, text: str) {
+    for line in text.lines() {
+        let colon = line.find(":") ?? std.u64.MAX
+        if colon == std.u64.MAX { continue }
+        let name = line[0..colon].trim()
+        for d in 0..DIFF_COUNT {
+            if diff_name(d) == name {
+                if read_stack(line[(colon + 1)..line.len()].clone()) is .Some(s) { stacks[d] = s }
+            }
+        }
+    }
+}

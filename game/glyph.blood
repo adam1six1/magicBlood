@@ -10,8 +10,43 @@ pub const GLYPH_V: u64 = 2
 pub const GLYPH_VLINE: u64 = 3
 /// An upside-down V (^).
 pub const GLYPH_CARET: u64 = 4
+/// Adam's special glyph (Jan 1): one stroke up a left stem, around a loop to the left, across a
+/// bar, around a loop to the right and down a right stem. Only the special enemy shows it.
+pub const GLYPH_SPECIAL: u64 = 5
 
-/// Every symbol a balloon can show. Add new symbols here.
+/// The special glyph's clean shape, traced from Adam's drawing, centered, longest side 1.
+pub fn special_shape() -> Vec<Pt> {
+    [
+        Pt { x: -0.113, y: 0.360 },
+        Pt { x: -0.145, y: 0.323 },
+        Pt { x: -0.148, y: 0.124 },
+        Pt { x: -0.145, y: -0.145 },
+        Pt { x: -0.145, y: -0.320 },
+        Pt { x: -0.167, y: -0.403 },
+        Pt { x: -0.234, y: -0.425 },
+        Pt { x: -0.301, y: -0.411 },
+        Pt { x: -0.363, y: -0.339 },
+        Pt { x: -0.390, y: -0.253 },
+        Pt { x: -0.368, y: -0.156 },
+        Pt { x: -0.274, y: -0.121 },
+        Pt { x: -0.140, y: -0.108 },
+        Pt { x: 0.008, y: -0.094 },
+        Pt { x: 0.142, y: -0.086 },
+        Pt { x: 0.272, y: -0.091 },
+        Pt { x: 0.344, y: -0.164 },
+        Pt { x: 0.384, y: -0.280 },
+        Pt { x: 0.390, y: -0.401 },
+        Pt { x: 0.344, y: -0.478 },
+        Pt { x: 0.250, y: -0.500 },
+        Pt { x: 0.183, y: -0.473 },
+        Pt { x: 0.159, y: -0.387 },
+        Pt { x: 0.153, y: -0.145 },
+        Pt { x: 0.153, y: 0.124 },
+        Pt { x: 0.159, y: 0.500 },
+    ]
+}
+
+/// Every symbol a regular enemy can show (the special glyph is never among them).
 pub fn all_glyphs() -> Vec<u64> {
     [GLYPH_HLINE, GLYPH_VLINE, GLYPH_V, GLYPH_CARET]
 }
@@ -67,7 +102,17 @@ pub fn farthest(pts: [Pt], from: u64, to: u64) -> (u64, f32) {
 /// - **Upside-down V (^):** the same, but the corner above both ends.
 ///
 /// The thresholds come from `r`, a game's Drawing debug values (`Recog {}` is the defaults).
+///
+/// A stroke the rules read as nothing is then compared with the special glyph's shape, and read
+/// as it when the match is at least `r.special` percent.
 pub fn read_stroke_with(pts: [Pt], r: Recog) -> u64 {
+    let basic = read_basic(pts, r)
+    if basic != GLYPH_NONE || pts.len() < 2 || path_len(pts) < r.min_stroke { return basic }
+    if match_percent(pts, GLYPH_SPECIAL) >= r.special { GLYPH_SPECIAL } else { GLYPH_NONE }
+}
+
+/// The lines and the Vs, by the rules above.
+pub fn read_basic(pts: [Pt], r: Recog) -> u64 {
     let n = pts.len()
     if n < 2 { return GLYPH_NONE }
     let total = path_len(pts)

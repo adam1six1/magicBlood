@@ -1,0 +1,385 @@
+/// The difficulty block editor: one stack of blocks (see `blocks.blood`) for the value the debug
+/// menu opened, shown as a column of rows under a text view, with a graph of the value over the
+/// first three minutes and a palette of step blocks at the bottom.
+///
+/// - Tap a palette block to add it at the end, or drag it into the column to drop it there.
+/// - Drag a step by its handle (left end) to move it.
+/// - Swipe a step to the left to delete it.
+/// - Tap a slot's variable button to cycle Number, Time, Score, Kills; type numbers in the fields.
+namespace magicblood
+
+pub const DRAG_NONE: u64 = 0
+pub const DRAG_NEW: u64 = 1
+pub const DRAG_MOVE: u64 = 2
+pub const DRAG_SWIPE: u64 = 3
+
+pub const BUTTON_BLOCKS_BACK: u64 = 20
+pub const BUTTON_BLOCKS_RESET: u64 = 21
+/// Palette block k: `BUTTON_PALETTE + k` (index into `step_kinds`).
+pub const BUTTON_PALETTE: u64 = 300
+/// The variable button on row i: `BUTTON_BLOCK_VAR + i`.
+pub const BUTTON_BLOCK_VAR: u64 = 400
+/// Number field ids: `BLOCK_FIELD + row * 2 + slot`.
+pub const BLOCK_FIELD: u64 = 10000
+
+pub const ROW_H: f32 = 52.0
+/// How far left a step must be swiped to delete it.
+pub const SWIPE_DELETE: f32 = 100.0
+/// How long the graph runs, and how it fills in Score and Kills (one per two seconds).
+pub const GRAPH_SECONDS: f32 = 180.0
+
+pub const COLOR_DELETE: u64 = 0xff3b30ff
+pub const COLOR_DROP: u64 = 0x4cd964ff
+
+// ── Layout ────────────────────────────────────────────────────────────────────────────────────
+
+pub fn blocks_bar_rect(a: App, i: u64) -> Rect {
+    let gap: f32 = 10.0
+    let w = (a.w - 3.0 * gap) / 2.0
+    Rect { x: gap + i.to_f32() * (w + gap), y: 12.0, w: w, h: 48.0 }
+}
+
+pub fn rows_top(a: App) -> f32 { DEBUG_BAR + 104.0 }
+
+pub fn row_rect(a: App, i: u64) -> Rect {
+    Rect { x: 16.0, y: rows_top(a) + i.to_f32() * ROW_H, w: a.w - 32.0, h: ROW_H - 6.0 }
+}
+
+/// The handle at a row's left end, which a drag moves the row by.
+pub fn handle_rect(a: App, i: u64) -> Rect {
+    let r = row_rect(a, i)
+    Rect { x: r.x, y: r.y, w: 64.0, h: r.h }
+}
+
+pub fn var_rect(a: App, i: u64) -> Rect {
+    let r = row_rect(a, i)
+    Rect { x: r.x + 70.0, y: r.y + 5.0, w: 88.0, h: r.h - 10.0 }
+}
+
+/// Number field `slot` (0 or 1) on row i. Clamp has two; the others one, after the variable button.
+pub fn block_field_rect(a: App, i: u64, kind: u64, slot: u64) -> Rect {
+    let r = row_rect(a, i)
+    if kind == BK_CLAMP {
+        let w = (r.w - 70.0 - 40.0 - 8.0) / 2.0
+        return Rect { x: r.x + 70.0 + slot.to_f32() * (w + 40.0), y: r.y + 4.0, w: w, h: r.h - 8.0 }
+    }
+    Rect { x: r.x + 166.0, y: r.y + 4.0, w: r.w - 174.0, h: r.h - 8.0 }
+}
+
+pub fn graph_rect(a: App) -> Rect {
+    let top = rows_top(a) + MAX_BLOCKS.to_f32() * ROW_H + 4.0
+    Rect { x: 16.0, y: top, w: a.w - 32.0, h: std.f32.max(palette_top(a) - top - 24.0, 60.0) }
+}
+
+pub fn palette_top(a: App) -> f32 { a.h - 2.0 * 46.0 - 8.0 }
+
+/// Palette block k, five to a row.
+pub fn palette_rect(a: App, k: u64) -> Rect {
+    let gap: f32 = 8.0
+    let w = (a.w - 32.0 - 4.0 * gap) / 5.0
+    Rect { x: 16.0 + (k % 5).to_f32() * (w + gap), y: palette_top(a) + (k / 5).to_f32() * 46.0, w: w, h: 40.0 }
+}
+
+/// Which row a finger at height y would drop into, between 1 (under the start) and `count`.
+pub fn drop_index(a: App, y: f32, count: u64) -> u64 {
+    let raw = std.f32.floor((y - rows_top(a)) / ROW_H + 0.5)
+    std.num.clamp(std.f32.max(raw, 1.0).to_u64(), 1, std.num.max(count, 1))
+}
+
+pub fn in_rows(a: App, p: Pt) -> bool {
+    p.y >= rows_top(a) - ROW_H * 0.5 && p.y <= rows_top(a) + MAX_BLOCKS.to_f32() * ROW_H
+}
+
+pub fn block_button_at(a: App, p: Pt) -> u64 {
+    if blocks_bar_rect(a, 0).contains(p) { return BUTTON_BLOCKS_BACK }
+    if blocks_bar_rect(a, 1).contains(p) { return BUTTON_BLOCKS_RESET }
+    let kinds = step_kinds()
+    for k in 0..kinds.len() {
+        if palette_rect(a, k).contains(p) { return BUTTON_PALETTE + k }
+    }
+    let stack = game_stack(a, a.block_diff)
+    for i in 0..stack.len() {
+        if has_var_slot(stack[i].kind) && var_rect(a, i).contains(p) { return BUTTON_BLOCK_VAR + i }
+    }
+    BUTTON_NONE
+}
+
+pub fn has_var_slot(kind: u64) -> bool { kind != BK_CLAMP && kind != BK_ROUND }
+
+// ── Editing ───────────────────────────────────────────────────────────────────────────────────
+
+/// Adds a palette block (`step_kinds()[k]`) at row `at` (the end for anything past it).
+pub fn add_block(mut a: App, k: u64, at: u64) {
+    let kinds = step_kinds()
+    if k >= kinds.len() { return }
+    let stack = game_stack(a, a.block_diff)
+    if stack.len() >= MAX_BLOCKS { return }
+    let kind = kinds[k]
+    let b = if kind == BK_CLAMP {
+        Block { kind: kind, a: 0.0, b: 10.0 }
+    } else if kind == BK_MUL || kind == BK_DIV || kind == BK_POWER {
+        Block { kind: kind, a: 1.0 }
+    } else {
+        Block { kind: kind, a: 0.0 }
+    }
+    let where = std.num.clamp(at, 1, stack.len())
+    try { stack.insert(where, b)? } catch { std.NotFound { .. } => return }
+    set_game_stack(mut a, a.block_diff, move stack)
+}
+
+pub fn move_block(mut a: App, from: u64, to: u64) {
+    let stack = game_stack(a, a.block_diff)
+    if from == 0 || from >= stack.len() { return }
+    let b = stack[from]
+    let _ = stack.remove(from) ?? b
+    let where = std.num.clamp(to, 1, stack.len())
+    try { stack.insert(where, b)? } catch { std.NotFound { .. } => return }
+    set_game_stack(mut a, a.block_diff, move stack)
+}
+
+pub fn delete_block(mut a: App, i: u64) {
+    let stack = game_stack(a, a.block_diff)
+    if i == 0 || i >= stack.len() { return }
+    let _ = stack.remove(i) ?? stack[0]
+    set_game_stack(mut a, a.block_diff, move stack)
+}
+
+/// Number, Time, Score, Kills, then Number again.
+pub fn cycle_var(mut a: App, i: u64) {
+    let stack = game_stack(a, a.block_diff)
+    if i >= stack.len() || !has_var_slot(stack[i].kind) { return }
+    let b = stack[i]
+    stack[i] = Block { var: (b.var + 1) % VAR_COUNT, ..b }
+    set_game_stack(mut a, a.block_diff, move stack)
+}
+
+/// A number typed into a block's field (`field` = row * 2 + slot). Bad text is ignored.
+pub fn type_block(mut a: App, field: u64, typed: str) {
+    let i = field / 2
+    let slot = field % 2
+    let stack = game_stack(a, a.block_diff)
+    if i >= stack.len() { return }
+    let clean = typed.trim().replace(",", ".").replace("−", "-")
+    let n = std.num.parse_f64(clean) ?? 1000000000000.0
+    if n > 1000000.0 || n < -1000000.0 { return }
+    let b = stack[i]
+    stack[i] = if slot == 0 { Block { a: n.to_f32(), ..b } } else { Block { b: n.to_f32(), ..b } }
+    set_game_stack(mut a, a.block_diff, move stack)
+}
+
+// ── Dragging ──────────────────────────────────────────────────────────────────────────────────
+
+/// A finger moved past the tap distance: starts a drag from where it went down, or follows it.
+pub fn block_drag_move(mut a: App, p: Pt) {
+    a.drag_at = p
+    if a.drag != DRAG_NONE { return }
+    let start = a.press_start
+    let kinds = step_kinds()
+    for k in 0..kinds.len() {
+        if palette_rect(a, k).contains(start) {
+            a.drag = DRAG_NEW
+            a.drag_index = k
+            return
+        }
+    }
+    let stack = game_stack(a, a.block_diff)
+    for i in 1..stack.len() {
+        if !row_rect(a, i).contains(start) { continue }
+        let dx = p.x - start.x
+        let dy = p.y - start.y
+        if handle_rect(a, i).contains(start) && std.f32.abs(dy) >= std.f32.abs(dx) {
+            a.drag = DRAG_MOVE
+        } else if dx < 0.0 && std.f32.abs(dx) > std.f32.abs(dy) {
+            a.drag = DRAG_SWIPE
+        } else {
+            return
+        }
+        a.drag_index = i
+        return
+    }
+}
+
+/// The finger lifted at the end of a drag: drops, moves or deletes.
+pub fn block_drag_end(mut a: App, p: Pt) {
+    let count = game_stack(a, a.block_diff).len()
+    if a.drag == DRAG_NEW && in_rows(a, p) {
+        add_block(mut a, a.drag_index, drop_index(a, p.y, count))
+    } else if a.drag == DRAG_MOVE {
+        move_block(mut a, a.drag_index, drop_index(a, p.y, count - 1))
+    } else if a.drag == DRAG_SWIPE && a.press_start.x - p.x >= SWIPE_DELETE {
+        delete_block(mut a, a.drag_index)
+    }
+    a.drag = DRAG_NONE
+}
+
+// ── Drawing ───────────────────────────────────────────────────────────────────────────────────
+
+priv fn block_label(kind: u64) -> str {
+    if kind == BK_START { "Start" } else { kind_symbol(kind).clone() }
+}
+
+/// One row. `dx` slides it (a swipe in progress); `fields` is false while it's being dragged.
+priv fn draw_block_row(mut out: [u8], mut pen: Pen, a: App, i: u64, b: Block, dx: f32, y: f32, fields: bool) {
+    let base = row_rect(a, i)
+    let r = Rect { x: base.x + dx, y: y, w: base.w, h: base.h }
+    let deleting = dx <= -SWIPE_DELETE
+    box(mut out, mut pen, r, 12.0, if deleting { COLOR_DELETE } else { COLOR_BUTTON })
+    box_outline(mut out, mut pen, r, 12.0, 2.0, COLOR_BUTTON_EDGE)
+    if i > 0 {
+        // The grip: three short lines.
+        for k in 0..3 {
+            let gy = r.y + r.h * 0.5 - 6.0 + k.to_f32() * 6.0
+            let grip: [Pt; 2] = [Pt { x: r.x + 8.0, y: gy }, Pt { x: r.x + 18.0, y: gy }]
+            polyline(mut out, mut pen, grip, 2.0, COLOR_DIM)
+        }
+    }
+    // One-character signs read big; word blocks (Start, Min, Clamp...) stay small enough to fit.
+    let sign = b.kind == BK_ADD || b.kind == BK_SUB || b.kind == BK_MUL || b.kind == BK_DIV
+    let label = block_label(b.kind)
+    let size: f32 = if sign { 20.0 } else if label.len() > 3 { 12.0 } else { 14.0 }
+    text(mut out, mut pen, r.x + 48.0, r.y + r.h * 0.5, size, COLOR_TEXT, ALIGN_CENTER, label)
+    if b.kind == BK_ROUND {
+        text(mut out, mut pen, r.x + 76.0, r.y + r.h * 0.5, 14.0, COLOR_DIM, ALIGN_LEFT, "to a whole number")
+    } else if b.kind == BK_CLAMP {
+        let lo = block_field_rect(a, i, b.kind, 0)
+        let hi = block_field_rect(a, i, b.kind, 1)
+        text(mut out, mut pen, lo.x + lo.w + 20.0 + dx, r.y + r.h * 0.5, 14.0, COLOR_DIM, ALIGN_CENTER, "to")
+        if fields {
+            number_field(mut out, mut pen, BLOCK_FIELD + i * 2, Rect { y: y + 4.0, ..lo }, num_text(b.a))
+            number_field(mut out, mut pen, BLOCK_FIELD + i * 2 + 1, Rect { y: y + 4.0, ..hi }, num_text(b.b))
+        }
+    } else {
+        let v = var_rect(a, i)
+        let vb = Rect { x: v.x + dx, y: y + 5.0, w: v.w, h: v.h }
+        box(mut out, mut pen, vb, 10.0, if b.var == VAR_NUMBER { COLOR_BUTTON_EDGE } else { COLOR_TOGGLE_ON })
+        text(mut out, mut pen, vb.x + vb.w * 0.5, vb.y + vb.h * 0.5, 15.0, COLOR_TEXT, ALIGN_CENTER, var_name(b.var))
+        if b.var == VAR_NUMBER && fields {
+            let f = block_field_rect(a, i, b.kind, 0)
+            number_field(mut out, mut pen, BLOCK_FIELD + i * 2, Rect { y: y + 4.0, ..f }, num_text(b.a))
+        }
+    }
+}
+
+/// The stack's text, broken between blocks into lines of about `width` characters.
+priv fn text_lines(stack: [Block], width: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line = ""
+    for i in 0..stack.len() {
+        let part = block_text(stack[i])
+        if line.is_empty() {
+            line = part
+        } else if line.len() + 3 + part.len() > width {
+            lines.push(line.clone())
+            line = part
+        } else {
+            line.push(" | ")
+            line.push(part)
+        }
+    }
+    lines.push(line)
+    lines
+}
+
+/// The value over the first `GRAPH_SECONDS`, with Score and Kills filled in at one per 2 s.
+pub fn graph_points(stack: [Block], d: u64) -> Vec<f32> {
+    let values: Vec<f32> = []
+    let (lo, hi) = diff_limits(d)
+    for k in 0..61 {
+        let t = k.to_f32() * GRAPH_SECONDS / 60.0
+        let v = Vars { time: t, score: t * 0.5, kills: t * 0.5 }
+        values.push(std.f32.clamp(run_stack(stack, v), lo, hi))
+    }
+    values
+}
+
+pub fn uses_score(stack: [Block]) -> bool {
+    for b in stack {
+        if b.kind != BK_CLAMP && b.kind != BK_ROUND && (b.var == VAR_SCORE || b.var == VAR_KILLS) { return true }
+    }
+    false
+}
+
+priv fn draw_graph(mut out: [u8], mut pen: Pen, a: App, stack: [Block]) {
+    let g = graph_rect(a)
+    box(mut out, mut pen, g, 10.0, COLOR_PAD)
+    let values = graph_points(stack, a.block_diff)
+    let lo = values[0]
+    let hi = values[0]
+    for v in values {
+        lo = std.f32.min(lo, v)
+        hi = std.f32.max(hi, v)
+    }
+    if hi - lo < 0.001 {
+        lo -= 1.0
+        hi += 1.0
+    }
+    let inner = Rect { x: g.x + 44.0, y: g.y + 12.0, w: g.w - 56.0, h: g.h - 36.0 }
+    let pts: Vec<Pt> = []
+    for k in 0..values.len() {
+        let x = inner.x + k.to_f32() / (values.len() - 1).to_f32() * inner.w
+        let y = inner.y + inner.h - (values[k] - lo) / (hi - lo) * inner.h
+        pts.push(Pt { x: x, y: y })
+    }
+    let axis: [Pt; 3] = [Pt { x: inner.x, y: inner.y }, Pt { x: inner.x, y: inner.y + inner.h }, Pt { x: inner.x + inner.w, y: inner.y + inner.h }]
+    polyline(mut out, mut pen, axis, 1.0, COLOR_BOUND)
+    polyline(mut out, mut pen, pts.view_of(), 3.0, COLOR_HIT_OK)
+    text(mut out, mut pen, inner.x - 6.0, inner.y, 12.0, COLOR_DIM, ALIGN_RIGHT, num_text(std.f32.round(hi * 100.0) / 100.0))
+    text(mut out, mut pen, inner.x - 6.0, inner.y + inner.h, 12.0, COLOR_DIM, ALIGN_RIGHT, num_text(std.f32.round(lo * 100.0) / 100.0))
+    text(mut out, mut pen, inner.x, inner.y + inner.h + 13.0, 12.0, COLOR_DIM, ALIGN_LEFT, "0")
+    text(mut out, mut pen, inner.x + inner.w, inner.y + inner.h + 13.0, 12.0, COLOR_DIM, ALIGN_RIGHT, "3 min")
+    if uses_score(stack) {
+        text(mut out, mut pen, inner.x + inner.w * 0.5, inner.y + inner.h + 13.0, 11.0, COLOR_DIM, ALIGN_CENTER, "Score and Kills drawn at 1 per 2 s")
+    }
+}
+
+pub fn draw_blocks(mut out: [u8], mut pen: Pen, a: App) {
+    let d = a.block_diff
+    let stack = game_stack(a, d)
+    let mid = a.w * 0.5
+    draw_button(mut out, mut pen, blocks_bar_rect(a, 0), "Back")
+    draw_button(mut out, mut pen, blocks_bar_rect(a, 1), "Reset")
+    text(mut out, mut pen, mid, DEBUG_BAR + 20.0, 22.0, COLOR_TEXT, ALIGN_CENTER, diff_name(d))
+    text(mut out, mut pen, mid, DEBUG_BAR + 42.0, 13.0, COLOR_DIM, ALIGN_CENTER, "${diff_unit(d)}, now ${num_text(game_diff_now(a, d))}")
+    // The text view, wrapped between blocks so a long stack stays on screen.
+    let lines = text_lines(stack.view_of(), ((a.w - 32.0) / 7.5).to_u64())
+    for k in 0..std.num.min(lines.len(), 3) {
+        text(mut out, mut pen, mid, DEBUG_BAR + 62.0 + k.to_f32() * 14.0, 12.0, COLOR_TEXT, ALIGN_CENTER, lines[k])
+    }
+    if stack.len() < MAX_BLOCKS && a.drag == DRAG_NONE {
+        let spare = row_rect(a, stack.len())
+        text(mut out, mut pen, mid, spare.y + spare.h * 0.5, 13.0, COLOR_DIM, ALIGN_CENTER, "Tap a block below to add it, or drag it here")
+    }
+    let moving = a.drag == DRAG_MOVE
+    let swiping = a.drag == DRAG_SWIPE
+    for i in 0..stack.len() {
+        if moving && i == a.drag_index { continue }
+        let dx = if swiping && i == a.drag_index { std.f32.min(a.drag_at.x - a.press_start.x, 0.0) } else { 0.0 }
+        draw_block_row(mut out, mut pen, a, i, stack[i], dx, row_rect(a, i).y, !(swiping && i == a.drag_index))
+    }
+    // Where a dragged block would land, then the block under the finger.
+    if moving || (a.drag == DRAG_NEW && in_rows(a, a.drag_at)) {
+        let count = if moving { stack.len() - 1 } else { stack.len() }
+        let at = drop_index(a, a.drag_at.y, count)
+        let y = rows_top(a) + at.to_f32() * ROW_H - 3.0
+        let line: [Pt; 2] = [Pt { x: 16.0, y: y }, Pt { x: a.w - 16.0, y: y }]
+        polyline(mut out, mut pen, line, 3.0, COLOR_DROP)
+    }
+    if moving {
+        draw_block_row(mut out, mut pen, a, a.drag_index, stack[a.drag_index], 0.0, a.drag_at.y - ROW_H * 0.5, false)
+    }
+    draw_graph(mut out, mut pen, a, stack.view_of())
+    let kinds = step_kinds()
+    for k in 0..kinds.len() {
+        let r = palette_rect(a, k)
+        let full = stack.len() >= MAX_BLOCKS
+        box(mut out, mut pen, r, 10.0, if full { COLOR_PAD } else { COLOR_BUTTON })
+        box_outline(mut out, mut pen, r, 10.0, 2.0, COLOR_BUTTON_EDGE)
+        text(mut out, mut pen, r.x + r.w * 0.5, r.y + r.h * 0.5, 16.0, if full { COLOR_DIM } else { COLOR_TEXT }, ALIGN_CENTER, block_label(kinds[k]))
+    }
+    if a.drag == DRAG_NEW {
+        let r = palette_rect(a, a.drag_index)
+        let ghost = Rect { x: a.drag_at.x - r.w * 0.5, y: a.drag_at.y - r.h * 0.5, w: r.w, h: r.h }
+        box(mut out, mut pen, ghost, 10.0, COLOR_TOGGLE_ON)
+        text(mut out, mut pen, ghost.x + ghost.w * 0.5, ghost.y + ghost.h * 0.5, 16.0, COLOR_TEXT, ALIGN_CENTER, block_label(kinds[a.drag_index]))
+    }
+}

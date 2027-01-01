@@ -6,10 +6,11 @@
 namespace magicblood
 
 pub const MAKER_DEBUG_KEY: str = "glyphmaker.debug"
-/// Its debug values are the shared Drawing rows, ids 0 to 4 (`SH_TILT` to `SH_BEND`).
-pub const MAKER_ROWS: u64 = 5
+/// Its debug values are the shared rows (ids are the `SH_*` numbers); the menu shows only the
+/// Drawing ones.
+pub const MAKER_ROWS: u64 = SHARED_COUNT
 /// Points a stroke is resampled to when compared with a symbol's shape.
-pub const MATCH_POINTS: u64 = 32
+pub const MATCH_POINTS: u64 = 64
 /// Longest side of a copied image, in pixels.
 pub const IMAGE_SIZE: f32 = 512.0
 
@@ -33,7 +34,7 @@ pub fn maker_tunes() -> Vec<Tune> {
     all
 }
 
-pub fn maker_order() -> Vec<u64> { [0, 1, 2, 3, 4] }
+pub fn maker_order() -> Vec<u64> { [SH_TILT, SH_MIN_STROKE, SH_STRAIGHT, SH_DEPTH, SH_BEND, SH_SPECIAL_MATCH] }
 
 pub fn maker_set_row(mut g: Maker, id: u64, v: f32) {
     if id >= MAKER_ROWS { return }
@@ -156,6 +157,7 @@ pub fn bounds(pts: [Pt]) -> (Pt, Pt) {
 
 /// A symbol's clean shape, in a box from -0.5 to 0.5 (the same shapes the balloons show).
 pub fn glyph_shape(glyph: u64) -> Vec<Pt> {
+    if glyph == GLYPH_SPECIAL { return special_shape() }
     if glyph == GLYPH_HLINE {
         [Pt { x: -0.5, y: 0.0 }, Pt { x: 0.5, y: 0.0 }]
     } else if glyph == GLYPH_VLINE {
@@ -188,6 +190,7 @@ pub fn match_percent(pts: [Pt], glyph: u64) -> f32 {
 pub fn ranked_matches(pts: [Pt]) -> Vec<(u64, f32)> {
     let all: Vec<(u64, f32)> = []
     for glyph in all_glyphs() { all.push((glyph, match_percent(pts, glyph))) }
+    all.push((GLYPH_SPECIAL, match_percent(pts, GLYPH_SPECIAL)))
     let sorted: Vec<(u64, f32)> = []
     while !all.is_empty() {
         let best = loop (i: u64 = 0, at: u64 = 0) {

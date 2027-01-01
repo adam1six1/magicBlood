@@ -101,7 +101,8 @@ pub const SH_INVINCIBLE: u64 = 6
 pub const SH_PAUSE_SPAWN: u64 = 7
 pub const SH_HITBOXES: u64 = 8
 pub const SH_STATS: u64 = 9
-pub const SHARED_COUNT: u64 = 10
+pub const SH_SPECIAL_MATCH: u64 = 10
+pub const SHARED_COUNT: u64 = 11
 
 pub fn shared_tune(k: u64) -> Tune {
     if k == SH_TILT {
@@ -114,6 +115,8 @@ pub fn shared_tune(k: u64) -> Tune {
         Tune { section: "Drawing", name: "V Corner Depth", unit: "% each arm must rise from the corner", lo: 5.0, hi: 95.0, def: 45.0 }
     } else if k == SH_BEND {
         Tune { section: "Drawing", name: "V Arm Wobble", unit: "% of an arm it may bend", lo: 1.0, hi: 60.0, def: 22.0 }
+    } else if k == SH_SPECIAL_MATCH {
+        Tune { section: "Drawing", name: "Special Match", unit: "% match to read the special glyph", lo: 30.0, hi: 99.0, def: SPECIAL_MATCH_PERCENT }
     } else if k == SH_TIME_SCALE {
         Tune { section: "Tools", name: "Time Scale", unit: "times normal speed", lo: 0.1, hi: 4.0, def: 1.0 }
     } else if k == SH_INVINCIBLE {
@@ -138,7 +141,12 @@ pub struct Recog {
     depth: f32 = 0.45
     /// How far an arm of a V may bend, as a share of the arm.
     bend: f32 = 0.22
+    /// How closely (percent) a stroke must match the special glyph's shape to read as it.
+    special: f32 = SPECIAL_MATCH_PERCENT
 }
+
+/// The default Special Match.
+pub const SPECIAL_MATCH_PERCENT: f32 = 50.0
 
 /// The Drawing values starting at id `first` in `values`.
 pub fn recog_from(values: [f32], first: u64) -> Recog {
@@ -148,5 +156,6 @@ pub fn recog_from(values: [f32], first: u64) -> Recog {
         straight: values[first + SH_STRAIGHT] / 100.0,
         depth: values[first + SH_DEPTH] / 100.0,
         bend: values[first + SH_BEND] / 100.0,
+        special: values[first + SH_SPECIAL_MATCH],
     }
 }

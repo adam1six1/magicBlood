@@ -12,6 +12,12 @@ pub const SCREEN_DEBUG: u64 = 4
 pub const SCREEN_LIST: u64 = 5
 /// A game's Settings, opened from its pause screen.
 pub const SCREEN_SETTINGS: u64 = 6
+/// The difficulty block editor, opened from the debug menu.
+pub const SCREEN_BLOCKS: u64 = 7
+
+/// Debug menu pages.
+pub const PAGE_MAIN: u64 = 0
+pub const PAGE_ENEMIES: u64 = 1
 
 /// The games in the collection, in list order.
 pub const GAME_MAGIC_BLOOD: u64 = 0
@@ -109,8 +115,14 @@ pub struct App {
     clipboard: str = ""
     /// Seconds the Copy button keeps saying "Copied".
     copied_timer: f32 = 0.0
-    /// How far the debug menu's list is scrolled, in CSS pixels.
+    /// How far the debug menu's list is scrolled, in CSS pixels, and which page shows.
     debug_scroll: f32 = 0.0
+    debug_page: u64 = PAGE_MAIN
+    /// The block editor: which difficulty value it edits, and the drag under way.
+    block_diff: u64 = DIFF_CAP
+    drag: u64 = DRAG_NONE
+    drag_index: u64 = 0
+    drag_at: Pt = Pt { x: 0.0, y: 0.0 }
     /// Frame time in milliseconds, smoothed, for the stats.
     frame_ms: f32 = 16.7
     /// Each game's own state.
@@ -206,6 +218,11 @@ pub fn game_shared(a: App, k: u64) -> f32 {
 pub fn game_shared_on(a: App, k: u64) -> bool { game_shared(a, k) > 0.5 }
 
 pub fn debug_type(mut a: App, row: u64, typed: str) {
+    // Fields on the block editor have ids from `BLOCK_FIELD`.
+    if row >= BLOCK_FIELD {
+        type_block(mut a, row - BLOCK_FIELD, typed)
+        return
+    }
     if a.current == GAME_MAGIC_BLOOD { type_row(mut a.magic_blood, row, typed) }
     if a.current == GAME_ARENA { arena_type_row(mut a.arena, row, typed) }
     if a.current == GAME_MAKER { maker_type_row(mut a.maker, row, typed) }
@@ -236,6 +253,7 @@ pub const ACT_CLEAR: u64 = 0
 pub const ACT_SPAWN: u64 = 10
 
 pub fn glyph_name(glyph: u64) -> str {
+    if glyph == GLYPH_SPECIAL { return "special glyph" }
     if glyph == GLYPH_HLINE {
         "horizontal line"
     } else if glyph == GLYPH_VLINE {
@@ -256,42 +274,97 @@ pub fn game_stats(a: App) -> Vec<(str, str)> {
     let stats: Vec<(str, str)> = [("Frame", "${one_place(fps)} fps, ${one_place(a.frame_ms)} ms")]
     if a.current == GAME_ARENA {
         let g = a.arena
-        stats.push(("Circles", "${g.foes.len()}"))
-        stats.push(("Spawn every", "${trim_number(fixed(gav(g, AROW_SPAWN_INTERVAL), 2))} s"))
+        stats.push(("Circles", "${live_foes(g)} of ${std.f32.floor(g.cap_now).to_u64()} cap"))
+        stats.push(("Spawn gap, speed", "${num_text(g.gap_now)} s, ${num_text(g.speed_now)}x"))
         stats.push(("Alive", "${one_place(g.alive_time)} s"))
         stats.push(("Score", "${g.score}"))
     } else {
         let g = a.magic_blood
-        stats.push(("Enemies", "${g.enemies.len()}"))
+        stats.push(("Enemies", "${live_enemies(g)} of ${std.f32.floor(g.cap_now).to_u64()} cap"))
         stats.push(("Balloons", "${g.balloons.len()}"))
-        stats.push(("Spawn every", "${trim_number(fixed(g.current_interval, 2))} s"))
+        stats.push(("Spawn gap, speed", "${num_text(g.gap_now)} s, ${num_text(g.speed_now)}x"))
         stats.push(("Alive", "${one_place(g.alive_time)} s"))
         stats.push(("Meter", "${g.meter} of ${meter_max(g)}"))
     }
     stats
 }
 
-/// The debug menu's rows for the current game: Tools, the spawn and clear actions, its other
-/// values by section, then live stats.
+// Links to other debug pages (`ITEM_LINK` ids).
+pub const LINK_ENEMIES: u64 = 100
+/// The block editor for difficulty value d: `LINK_DIFF + d`.
+pub const LINK_DIFF: u64 = 200
+
+/// The current game's difficulty stack `d` (a copy).
+pub fn game_stack(a: App, d: u64) -> Vec<Block> {
+    if a.current == GAME_ARENA { a.arena.stacks[d].clone() } else { a.magic_blood.stacks[d].clone() }
+}
+
+/// Replaces the current game's difficulty stack `d` and saves it.
+pub fn set_game_stack(mut a: App, d: u64, move stack: Vec<Block>) {
+    if a.current == GAME_ARENA {
+        a.arena.stacks[d] = stack
+        a.arena.settings_dirty = true
+    } else {
+        a.magic_blood.stacks[d] = stack
+        a.magic_blood.settings_dirty = true
+    }
+}
+
+/// The current game's difficulty value `d` right now.
+pub fn game_diff_now(a: App, d: u64) -> f32 {
+    let (cap, speed, gap) = if a.current == GAME_ARENA {
+        (a.arena.cap_now, a.arena.speed_now, a.arena.gap_now)
+    } else {
+        (a.magic_blood.cap_now, a.magic_blood.speed_now, a.magic_blood.gap_now)
+    }
+    if d == DIFF_CAP { cap } else if d == DIFF_SPEED { speed } else { gap }
+}
+
+/// The debug menu's rows for the current game and page. Main page: Tools, the spawn and clear
+/// actions, links to the Enemies page and the difficulty editors, the other values by section,
+/// then live stats. Enemies page: a section per enemy kind.
 pub fn debug_items(a: App) -> Vec<DebugItem> {
     // Glyph Maker's menu is just its Drawing values.
     if a.current == GAME_MAKER { return tune_items(maker_tunes(), a.maker.tune.view_of(), maker_order().view_of()) }
+    if a.debug_page == PAGE_ENEMIES {
+        if a.current == GAME_ARENA {
+            return tune_items(arena_tunes(), a.arena.tune.view_of(), arena_enemy_order().view_of())
+        }
+        let list = tune_items(mb_tunes(), a.magic_blood.tune.view_of(), mb_enemy_order().view_of())
+        let g = a.magic_blood
+        let grey = std.f32.max(100.0 - mbv(g, ROW_YELLOW_CHANCE) - mbv(g, ROW_SPECIAL_CHANCE), 0.0)
+        // Grey's chance is whatever the others leave: shown under its heading.
+        let page: Vec<DebugItem> = []
+        for i in 0..list.len() {
+            page.push(list[i].clone())
+            if i == 0 { page.push(DebugItem { kind: ITEM_STAT, label: "Grey Chance", detail: "${num_text(grey)}% (the rest)" }) }
+        }
+        return page
+    }
     let items = if a.current == GAME_ARENA {
         tune_items(arena_tunes(), a.arena.tune.view_of(), arena_order().view_of())
     } else {
         tune_items(mb_tunes(), a.magic_blood.tune.view_of(), mb_order().view_of())
     }
-    // Actions go right after the Tools section, which comes first.
+    // Actions and links go right after the Tools section, which comes first.
     let actions: Vec<DebugItem> = [DebugItem { kind: ITEM_SECTION, label: "Spawn now" }]
     if a.current == GAME_ARENA {
         for glyph in all_glyphs() {
             actions.push(DebugItem { kind: ITEM_ACTION, id: ACT_SPAWN + glyph, label: "Spawn ${glyph_name(glyph)}" })
         }
+        actions.push(DebugItem { kind: ITEM_ACTION, id: ACT_SPAWN + GLYPH_SPECIAL, label: "Spawn special glyph" })
     } else {
         actions.push(DebugItem { kind: ITEM_ACTION, id: ACT_SPAWN + KIND_GREY, label: "Spawn grey enemy" })
         actions.push(DebugItem { kind: ITEM_ACTION, id: ACT_SPAWN + KIND_YELLOW, label: "Spawn yellow enemy" })
+        actions.push(DebugItem { kind: ITEM_ACTION, id: ACT_SPAWN + KIND_SPECIAL, label: "Spawn special enemy" })
     }
     actions.push(DebugItem { kind: ITEM_ACTION, id: ACT_CLEAR, label: "Clear screen" })
+    actions.push(DebugItem { kind: ITEM_SECTION, label: "Enemies" })
+    actions.push(DebugItem { kind: ITEM_LINK, id: LINK_ENEMIES, label: "Enemies", detail: "speed, chance and more for each kind" })
+    actions.push(DebugItem { kind: ITEM_SECTION, label: "Difficulty" })
+    for d in 0..DIFF_COUNT {
+        actions.push(DebugItem { kind: ITEM_LINK, id: LINK_DIFF + d, label: "${diff_name(d)} (now ${num_text(game_diff_now(a, d))})", detail: stack_text(game_stack(a, d).view_of()) })
+    }
     // Find where Tools ends: the second section header.
     let cut = loop (i: u64 = 1) {
         if i >= items.len() { break items.len() }
@@ -316,6 +389,15 @@ pub fn press_item(mut a: App, i: u64) {
     let it = items[i].clone()
     if it.kind == ITEM_TOGGLE {
         debug_flip(mut a, it.id)
+    } else if it.kind == ITEM_LINK {
+        if it.id == LINK_ENEMIES {
+            a.debug_page = PAGE_ENEMIES
+            a.debug_scroll = 0.0
+        } else {
+            a.block_diff = it.id - LINK_DIFF
+            a.drag = DRAG_NONE
+            a.screen = SCREEN_BLOCKS
+        }
     } else if it.kind == ITEM_ACTION {
         if it.id == ACT_CLEAR {
             if a.current == GAME_ARENA { arena_clear_screen(mut a.arena) } else { mb_clear_screen(mut a.magic_blood) }
@@ -414,6 +496,8 @@ pub fn button_at(a: App, p: Pt) -> u64 {
         if button_rect(a, settings_buttons_top(a), STICK_PLACES).contains(p) { return BUTTON_SETTINGS_BACK }
     } else if a.screen == SCREEN_DEBUG {
         return debug_button_at(a, p)
+    } else if a.screen == SCREEN_BLOCKS {
+        return block_button_at(a, p)
     } else if a.screen == SCREEN_OVER {
         let top = over_buttons_top(a)
         if button_rect(a, top, 0).contains(p) { return BUTTON_RETRY }
@@ -506,9 +590,25 @@ pub fn press_button(mut a: App, b: u64) {
         // The run waits while the debug menu is open and carries on when it closes.
         release_fingers(mut a)
         a.debug_return = a.screen
+        a.debug_page = PAGE_MAIN
         a.screen = SCREEN_DEBUG
     } else if b == BUTTON_BACK {
-        a.screen = a.debug_return
+        // Back from a sub page goes to the main page first.
+        if a.debug_page != PAGE_MAIN {
+            a.debug_page = PAGE_MAIN
+            a.debug_scroll = 0.0
+        } else {
+            a.screen = a.debug_return
+        }
+    } else if b == BUTTON_BLOCKS_BACK {
+        a.drag = DRAG_NONE
+        a.screen = SCREEN_DEBUG
+    } else if b == BUTTON_BLOCKS_RESET {
+        set_game_stack(mut a, a.block_diff, move default_stack(a.block_diff))
+    } else if b >= BUTTON_PALETTE && b < BUTTON_PALETTE + 20 {
+        add_block(mut a, b - BUTTON_PALETTE, std.u64.MAX)
+    } else if b >= BUTTON_BLOCK_VAR && b < BUTTON_BLOCK_VAR + MAX_BLOCKS {
+        cycle_var(mut a, b - BUTTON_BLOCK_VAR)
     } else if b == BUTTON_PAUSE {
         release_fingers(mut a)
         a.screen = SCREEN_PAUSED
@@ -616,6 +716,9 @@ pub fn pointer_move(mut a: App, id: u64, p: Pt) {
     let step = dist(last, p)
     if step < 2.0 { return }
     a.press_travel += step
+    if a.screen == SCREEN_BLOCKS && a.press_travel >= TAP_SLOP {
+        block_drag_move(mut a, p)
+    }
     // On the debug menu a drag scrolls the list.
     if a.screen == SCREEN_DEBUG && a.press_travel >= TAP_SLOP {
         a.debug_scroll = std.f32.clamp(a.debug_scroll - (p.y - last.y), 0.0, debug_scroll_max(a))
@@ -632,8 +735,14 @@ pub fn pointer_up(mut a: App, id: u64, p: Pt) {
     a.pressing = false
     if a.press_travel < TAP_SLOP {
         a.stroke.clear()
+        a.drag = DRAG_NONE
         let b = button_at(a, a.press_start)
         if b != BUTTON_NONE && button_at(a, p) == b { press_button(mut a, b) }
+        return
+    }
+    if a.screen == SCREEN_BLOCKS {
+        block_drag_end(mut a, p)
+        a.stroke.clear()
         return
     }
     if a.screen == SCREEN_PLAY && a.current == GAME_MAKER {

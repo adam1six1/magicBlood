@@ -3,10 +3,18 @@
 /// drawing, pause, sounds, the debug menu's screen) is in `shell.blood`.
 namespace magicblood
 
-/// Seconds a grey enemy takes to fall from the ceiling to the floor.
+/// Seconds an enemy at speed 1 takes to fall from the ceiling to the floor (the Base Fall Time;
+/// grey enemies fall at speed 1).
 pub const GREY_FALL_SECONDS: f32 = 7.0
-/// Seconds a yellow enemy takes to fall from the ceiling to the floor.
-pub const YELLOW_FALL_SECONDS: f32 = 9.0
+/// Each kind's fixed speed multiplier. Yellow's 0.78 keeps today's 9 s fall (7 / 0.78).
+pub const YELLOW_SPEED: f32 = 0.78
+pub const SPECIAL_SPEED: f32 = 0.95
+/// Share of spawns that are special enemies.
+pub const SPECIAL_CHANCE: f32 = 0.05
+/// Lanes enemies fall in.
+pub const LANES: u64 = 3
+/// A special enemy keeps its lane clear until it is this far down (a share of the drop).
+pub const LANE_OPENS: f32 = 0.67
 /// Seconds between the pops of balloons that one stroke matched together.
 pub const STAGGER_SECONDS: f32 = 0.1
 /// How many semitones each pop in a staggered chain rises above the one before.
@@ -20,11 +28,6 @@ pub const MARGIN_SIDE: f32 = 12.0
 /// The meter's full value.
 pub const METER_MAX: u64 = 50
 /// Seconds between new enemies at the start of a run.
-pub const SPAWN_SECONDS: f32 = 1.5
-/// Every `RAMP_SECONDS` the spawn interval is multiplied by `RAMP_MULTIPLIER` (never below
-/// `MIN_INTERVAL`).
-pub const RAMP_MULTIPLIER: f32 = 0.9
-pub const RAMP_SECONDS: f32 = 5.0
 /// Seconds a pop's ring stays on screen.
 pub const POP_SECONDS: f32 = 0.3
 
@@ -32,6 +35,7 @@ pub const COLOR_HLINE_CIRCLE: u64 = 0x2ec4b6ff
 pub const COLOR_V_CIRCLE: u64 = 0xf2b84bff
 pub const COLOR_VLINE_CIRCLE: u64 = 0xff6f61ff
 pub const COLOR_CARET_CIRCLE: u64 = 0x9b7ff2ff
+pub const COLOR_SPECIAL_CIRCLE: u64 = 0xff4fa3ff
 pub const COLOR_GLYPH: u64 = 0xffffffff
 pub const COLOR_BOUND: u64 = 0x3d4157ff
 
@@ -71,15 +75,18 @@ pub struct MagicBlood {
     tune: Vec<f32> = []
     /// The debug values changed; the next frame asks the page to save them.
     settings_dirty: bool = false
-    /// The spawn interval in force during this run, after ramp steps.
-    current_interval: f32 = SPAWN_SECONDS
-    ramp_timer: f32 = 0.0
+    /// The difficulty stacks (see `blocks.blood`), by `DIFF_*`; saved with the debug values.
+    stacks: Vec<Vec<Block>> = []
+    /// The difficulty values as last worked out, for the stats.
+    cap_now: f32 = 3.0
+    speed_now: f32 = 1.0
+    gap_now: f32 = 0.2
     /// Seconds this run has lasted, for the stats.
     alive_time: f32 = 0.0
 }
 
 pub fn MagicBlood.new(w: f32, h: f32, seed: u64) -> MagicBlood {
-    MagicBlood { w: w, h: h, rng: seed | 1, tune: tune_defaults(mb_tunes()) }
+    MagicBlood { w: w, h: h, rng: seed | 1, tune: tune_defaults(mb_tunes()), stacks: default_stacks() }
 }
 
 // ── Randomness ────────────────────────────────────────────────────────────────────────────────
@@ -118,6 +125,7 @@ pub fn on_screen(f: Rect, x: f32, y: f32) -> Pt {
 
 /// Each symbol's color: the balloon showing it takes it, and so does a stroke that matches it.
 pub fn glyph_color(glyph: u64) -> u64 {
+    if glyph == GLYPH_SPECIAL { return COLOR_SPECIAL_CIRCLE }
     if glyph == GLYPH_HLINE {
         COLOR_HLINE_CIRCLE
     } else if glyph == GLYPH_VLINE {
@@ -170,9 +178,8 @@ pub fn start_run(mut g: MagicBlood) {
     g.meter = 0
     g.over = false
     g.spawn_timer = 0.0
-    g.current_interval = mbv(g, ROW_SPAWN_INTERVAL)
-    g.ramp_timer = 0.0
     g.alive_time = 0.0
+    work_out_difficulty(mut g)
 }
 
 /// Empties the field (on quitting).
@@ -209,18 +216,12 @@ pub fn step(mut g: MagicBlood, dt_in: f32) {
     if g.over { return }
     g.alive_time += dt
 
-    // Pause Spawning (debug) holds both new enemies and the ramp.
+    work_out_difficulty(mut g)
+    // Spawn while there's room under the cap, one every Spawn Gap. Pause Spawning (debug) holds it.
     if !mb_on(g, SH_PAUSE_SPAWN) {
-        g.spawn_timer -= dt
-        if g.spawn_timer <= 0.0 {
-            spawn(mut g)
-            g.spawn_timer += g.current_interval
-        }
-        g.ramp_timer += dt
-        let every = mbv(g, ROW_RAMP_EVERY)
-        if g.ramp_timer >= every {
-            g.ramp_timer -= every
-            g.current_interval = std.f32.max(g.current_interval * mbv(g, ROW_RAMP_MULTIPLIER), mbv(g, ROW_MIN_INTERVAL))
+        g.spawn_timer = std.f32.max(g.spawn_timer - dt, 0.0)
+        if g.spawn_timer <= 0.0 && live_enemies(g).to_f32() < std.f32.floor(g.cap_now) {
+            if spawn(mut g) { g.spawn_timer = g.gap_now }
         }
     }
     if step_enemies(mut g, dt) { finish_run(mut g) }
@@ -242,11 +243,24 @@ pub fn mb_clear_screen(mut g: MagicBlood) {
     g.balloons.clear()
 }
 
-/// Adds an enemy of `kind` now, as a normal spawn would (debug Spawn buttons).
+/// Adds an enemy of `kind` now, in an open lane, as a normal spawn would (debug Spawn buttons).
 pub fn mb_spawn_kind(mut g: MagicBlood, kind: u64) {
-    let count = balloon_count(mut g, kind)
-    let left = half_width(count) + 0.02
-    let x = left + next_unit(mut g) * std.f32.max(1.0 - 2.0 * left, 0.0)
-    let glyphs = distinct_glyphs(mut g, count)
-    let _ = add_enemy(mut g, kind, x, glyphs.view_of())
+    let _ = spawn_kind(mut g, kind)
+}
+
+/// The difficulty values for this moment of the run, from their stacks.
+pub fn work_out_difficulty(mut g: MagicBlood) {
+    let v = Vars { time: g.alive_time, score: g.score.to_f32(), kills: g.score.to_f32() }
+    g.cap_now = diff_value(g.stacks.view_of(), DIFF_CAP, v)
+    g.speed_now = diff_value(g.stacks.view_of(), DIFF_SPEED, v)
+    g.gap_now = diff_value(g.stacks.view_of(), DIFF_GAP, v)
+}
+
+/// Enemies still hanging from balloons (the dead ones dropping don't count toward the cap).
+pub fn live_enemies(g: MagicBlood) -> u64 {
+    let n: u64 = 0
+    for e in g.enemies {
+        if !e.falling { n += 1 }
+    }
+    n
 }

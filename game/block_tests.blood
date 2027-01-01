@@ -1,0 +1,122 @@
+namespace magicblood
+
+/// Magic Blood's debug menu open at the Spawn Cap editor.
+priv fn editor_app() -> App {
+    let a = App.new(390.0, 844.0, 7)
+    start_game(mut a)
+    a.magic_blood.spawn_timer = 100000.0
+    press_button(mut a, BUTTON_DEBUG)
+    let items = debug_items(a)
+    let link = loop (i: u64 = 0) {
+        if i >= items.len() { break 0 }
+        if items[i].kind == ITEM_LINK && items[i].id == LINK_DIFF + DIFF_CAP { break i }
+        continue(i + 1)
+    }
+    press_item(mut a, link)
+    a
+}
+
+priv fn drag(mut a: App, from: Pt, to: Pt) {
+    pointer_down(mut a, 1, from)
+    for k in 1..21 {
+        let t = k.to_f32() / 20.0
+        pointer_move(mut a, 1, Pt { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })
+    }
+    pointer_up(mut a, 1, to)
+}
+
+priv fn mid(r: Rect) -> Pt { Pt { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 } }
+
+test "the debug menu links to the Enemies page and each difficulty editor" {
+    let a = editor_app()
+    assert a.screen == SCREEN_BLOCKS
+    assert a.block_diff == DIFF_CAP
+    press_button(mut a, BUTTON_BLOCKS_BACK)
+    assert a.screen == SCREEN_DEBUG
+    let items = debug_items(a)
+    let link = loop (i: u64 = 0) {
+        if i >= items.len() { break 0 }
+        if items[i].id == LINK_ENEMIES && items[i].kind == ITEM_LINK { break i }
+        continue(i + 1)
+    }
+    press_item(mut a, link)
+    assert a.debug_page == PAGE_ENEMIES
+    let page = debug_items(a)
+    let names: Vec<str> = []
+    for it in page { if it.kind == ITEM_SECTION { names.push(it.label.clone()) } }
+    assert names.len() == 3
+    assert names[0] == "Grey" && names[1] == "Yellow" && names[2] == "Special"
+    // Back goes to the main page first, then to the game.
+    press_button(mut a, BUTTON_BACK)
+    assert a.screen == SCREEN_DEBUG && a.debug_page == PAGE_MAIN
+    press_button(mut a, BUTTON_BACK)
+    assert a.screen == SCREEN_PLAY
+}
+
+test "tapping a palette block adds it at the end; dragging one drops it where it lands" {
+    let a = editor_app()
+    tap_at(mut a, mid(palette_rect(a, 0)))
+    let s = game_stack(a, DIFF_CAP)
+    assert s.len() == 5 && s[4].kind == BK_ADD
+    assert a.magic_blood.settings_dirty
+    // Drag Max (palette 5) to just under the start.
+    drag(mut a, mid(palette_rect(a, 5)), Pt { x: 200.0, y: row_rect(a, 1).y + 4.0 })
+    let t = game_stack(a, DIFF_CAP)
+    assert t.len() == 6 && t[1].kind == BK_MAX
+    // Dropped outside the column, nothing is added.
+    drag(mut a, mid(palette_rect(a, 2)), Pt { x: 200.0, y: palette_top(a) - 40.0 })
+    assert game_stack(a, DIFF_CAP).len() == 6
+}
+
+test "a step moves by its handle and is deleted by a swipe left" {
+    let a = editor_app()
+    // Time | × 0.08 | + 3 | Min 10: move Min to under the start.
+    drag(mut a, mid(handle_rect(a, 3)), Pt { x: 40.0, y: row_rect(a, 1).y + 2.0 })
+    assert stack_text(game_stack(a, DIFF_CAP).view_of()) == "Time | Min 10 | × 0.08 | + 3"
+    // A short swipe snaps back; a long one deletes.
+    let row = row_rect(a, 2)
+    drag(mut a, Pt { x: row.x + row.w - 20.0, y: row.y + 20.0 }, Pt { x: row.x + row.w - 80.0, y: row.y + 20.0 })
+    assert game_stack(a, DIFF_CAP).len() == 4
+    drag(mut a, Pt { x: row.x + row.w - 20.0, y: row.y + 20.0 }, Pt { x: row.x + 40.0, y: row.y + 22.0 })
+    assert stack_text(game_stack(a, DIFF_CAP).view_of()) == "Time | Min 10 | + 3"
+    // The start can't be moved or deleted.
+    let first = row_rect(a, 0)
+    drag(mut a, Pt { x: first.x + first.w - 20.0, y: first.y + 20.0 }, Pt { x: first.x + 20.0, y: first.y + 20.0 })
+    assert game_stack(a, DIFF_CAP).len() == 3
+}
+
+test "slots cycle through the variables and take typed numbers" {
+    let a = editor_app()
+    tap_at(mut a, mid(var_rect(a, 0)))
+    assert game_stack(a, DIFF_CAP)[0].var == VAR_SCORE
+    tap_at(mut a, mid(var_rect(a, 0)))
+    tap_at(mut a, mid(var_rect(a, 0)))
+    assert game_stack(a, DIFF_CAP)[0].var == VAR_NUMBER
+    debug_type(mut a, BLOCK_FIELD + 0, "4,5")
+    debug_type(mut a, BLOCK_FIELD + 2, "-2")
+    debug_type(mut a, BLOCK_FIELD + 4, "nope")
+    assert stack_text(game_stack(a, DIFF_CAP).view_of()) == "4.5 | × -2 | + 3 | Min 10"
+    // Reset puts this stack back.
+    press_button(mut a, BUTTON_BLOCKS_RESET)
+    assert stack_text(game_stack(a, DIFF_CAP).view_of()) == "Time | × 0.08 | + 3 | Min 10"
+}
+
+test "a stack holds at most eight blocks" {
+    let a = editor_app()
+    for _ in 0..10 { tap_at(mut a, mid(palette_rect(a, 7))) }
+    assert game_stack(a, DIFF_CAP).len() == MAX_BLOCKS
+}
+
+test "the editor draws, with a drag in progress too, and its graph follows the stack" {
+    let a = editor_app()
+    let buf: [u8; 65536] = [0u8; 65536]
+    assert render(mut buf, a) > 0
+    pointer_down(mut a, 1, mid(handle_rect(a, 2)))
+    for k in 1..10 { pointer_move(mut a, 1, Pt { x: 40.0, y: row_rect(a, 2).y + 20.0 - k.to_f32() * 6.0 }) }
+    assert a.drag == DRAG_MOVE
+    assert render(mut buf, a) > 0
+    pointer_cancel(mut a, 1)
+    let points = graph_points(game_stack(a, DIFF_CAP).view_of(), DIFF_CAP)
+    assert points[0] == 3.0 && points[60] == 10.0
+    assert !uses_score(game_stack(a, DIFF_CAP).view_of())
+}

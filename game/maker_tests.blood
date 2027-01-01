@@ -90,7 +90,7 @@ test "Glyph Maker's menu is its Drawing values, which change the read-out live" 
     let a = maker_app()
     press_button(mut a, BUTTON_DEBUG)
     let items = debug_items(a)
-    assert items.len() == 6
+    assert items.len() == 7
     assert items[0].kind == ITEM_SECTION && items[0].label == "Drawing"
     debug_type(mut a, SH_TILT, "35")
     assert game_recog(a).tilt == 35.0
@@ -114,4 +114,17 @@ test "the pad draws with a stroke being drawn and after lifting" {
     assert render(mut buf, a) > 0
     pointer_up(mut a, 1, v[v.len() - 1])
     assert render(mut buf, a) > 0
+}
+
+test "Glyph Maker reads the special glyph and lists it among the matches" {
+    let a = maker_app()
+    let pad = pad_rect(a.w, a.h)
+    let stroke: Vec<Pt> = []
+    for p in special_shape() { stroke.push(Pt { x: pad.x + pad.w * 0.5 + p.x * 250.0, y: pad.y + pad.h * 0.5 + p.y * 250.0 }) }
+    maker_draw(mut a, stroke.view_of())
+    let pts = readout_stroke(a.maker, pad, [])
+    assert read_stroke_with(pts.view_of(), maker_recog(a.maker)) == GLYPH_SPECIAL
+    assert ranked_matches(pts.view_of())[0].0 == GLYPH_SPECIAL
+    debug_type(mut a, SH_SPECIAL_MATCH, "99")
+    assert read_stroke_with(pts.view_of(), maker_recog(a.maker)) == GLYPH_SPECIAL
 }

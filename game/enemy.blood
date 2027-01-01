@@ -8,6 +8,8 @@ namespace magicblood
 
 pub const KIND_GREY: u64 = 0
 pub const KIND_YELLOW: u64 = 1
+/// Carries only the special glyph, on one balloon. It keeps its lane clear until it is low.
+pub const KIND_SPECIAL: u64 = 2
 
 /// Yellow enemies appear this often (the rest are grey).
 pub const YELLOW_CHANCE: f32 = 0.15
@@ -32,11 +34,12 @@ pub const GRAVITY: f32 = 4.0
 
 pub const COLOR_GREY_SQUARE: u64 = 0x8d93a8ff
 pub const COLOR_YELLOW_SQUARE: u64 = 0xf5d547ff
+pub const COLOR_SPECIAL_SQUARE: u64 = 0xd9467fff
 pub const COLOR_STRING: u64 = 0x6b7088ff
 
 /// `y` is the square's center. A dead enemy (`falling`) drops at `vy`.
 @derive(Copy, Eq, Show)
-pub struct Enemy { id: u64, x: f32, y: f32, kind: u64, balloons: u64, falling: bool = false, vy: f32 = 0.0 }
+pub struct Enemy { id: u64, x: f32, y: f32, kind: u64, balloons: u64, falling: bool = false, vy: f32 = 0.0, lane: u64 = 0 }
 
 /// One balloon of enemy `enemy`; `slot` orders it in its row. A matched balloon is `dying` and
 /// pops when `timer` runs out; `chain` is its place in that stroke's chain (for the pitch).
@@ -58,16 +61,27 @@ pub struct Balloon {
 }
 
 pub fn square_color(kind: u64) -> u64 {
-    if kind == KIND_YELLOW { COLOR_YELLOW_SQUARE } else { COLOR_GREY_SQUARE }
+    if kind == KIND_YELLOW { COLOR_YELLOW_SQUARE } else if kind == KIND_SPECIAL { COLOR_SPECIAL_SQUARE } else { COLOR_GREY_SQUARE }
 }
 
-/// Seconds an enemy of `kind` takes from the ceiling to the floor (debug-menu values).
+/// Each kind's fixed speed multiplier (debug Enemies page).
+pub fn kind_speed(g: MagicBlood, kind: u64) -> f32 {
+    if kind == KIND_YELLOW {
+        mbv(g, ROW_YELLOW_SPEED)
+    } else if kind == KIND_SPECIAL {
+        mbv(g, ROW_SPECIAL_SPEED)
+    } else {
+        mbv(g, ROW_GREY_SPEED)
+    }
+}
+
+/// Seconds an enemy of `kind` takes from the ceiling to the floor right now.
 pub fn fall_time(g: MagicBlood, kind: u64) -> f32 {
-    if kind == KIND_YELLOW { mbv(g, ROW_YELLOW_FALL) } else { mbv(g, ROW_GREY_FALL) }
+    mbv(g, ROW_BASE_FALL) / (g.speed_now * kind_speed(g, kind))
 }
 
-/// Play-area units per second: an enemy covers the play area's height in its Fall Time, from
-/// its square just hidden above the ceiling to its square touching the floor.
+/// Play-area units per second: all enemies share the base speed (Base Fall Time times the
+/// difficulty's Base Speed) and each kind multiplies it by its own fixed speed.
 pub fn fall_speed(g: MagicBlood, kind: u64) -> f32 {
     FIELD_RATIO / fall_time(g, kind)
 }
@@ -185,14 +199,57 @@ pub fn balloon_count(mut g: MagicBlood, kind: u64) -> u64 {
     std.num.min(std.num.min((next_unit(mut g) * span.to_f32()).to_u64(), span - 1) + lo, symbols)
 }
 
-pub fn spawn(mut g: MagicBlood) {
-    let yellow = next_unit(mut g) < mbv(g, ROW_YELLOW_CHANCE) / 100.0
-    let kind = if yellow { KIND_YELLOW } else { KIND_GREY }
-    let count = balloon_count(mut g, kind)
-    let left = half_width(count) + 0.02
-    let x = left + next_unit(mut g) * std.f32.max(1.0 - 2.0 * left, 0.0)
-    let glyphs = distinct_glyphs(mut g, count)
-    let _ = add_enemy(mut g, kind, x, glyphs.view_of())
+/// Picks a kind by the chances (special, then yellow, the rest grey) and spawns it. Returns
+/// false if every lane is held clear by a special enemy.
+pub fn spawn(mut g: MagicBlood) -> bool {
+    let u = next_unit(mut g) * 100.0
+    let special = mbv(g, ROW_SPECIAL_CHANCE)
+    let kind = if u < special {
+        KIND_SPECIAL
+    } else if u < special + mbv(g, ROW_YELLOW_CHANCE) {
+        KIND_YELLOW
+    } else {
+        KIND_GREY
+    }
+    spawn_kind(mut g, kind)
+}
+
+pub fn lane_count(g: MagicBlood) -> u64 { std.num.max(mbv(g, ROW_LANES).to_u64(), 1) }
+
+/// Whether a special enemy is still holding `lane` clear: it's hanging, and not yet Lane Opens
+/// At of the way down.
+pub fn lane_held(g: MagicBlood, lane: u64) -> bool {
+    let opens = mbv(g, ROW_LANE_OPENS) / 100.0 * FIELD_RATIO
+    for e in g.enemies {
+        if e.kind == KIND_SPECIAL && e.lane == lane && !e.falling && e.y < opens { return true }
+    }
+    false
+}
+
+/// Spawns an enemy of `kind` in a random open lane. Returns false if no lane is open.
+pub fn spawn_kind(mut g: MagicBlood, kind: u64) -> bool {
+    let lanes = lane_count(g)
+    let open: Vec<u64> = []
+    for lane in 0..lanes {
+        if !lane_held(g, lane) { open.push(lane) }
+    }
+    if open.is_empty() { return false }
+    let lane = open[std.num.min((next_unit(mut g) * open.len().to_f32()).to_u64(), open.len() - 1)]
+    let glyphs = if kind == KIND_SPECIAL {
+        let one: Vec<u64> = [GLYPH_SPECIAL]
+        one
+    } else {
+        distinct_glyphs(mut g, balloon_count(mut g, kind))
+    }
+    // The lane's middle, moved in just enough to keep the whole enemy inside the play area.
+    let middle = (lane.to_f32() + 0.5) / lanes.to_f32()
+    let edge = half_width(glyphs.len()) + 0.02
+    let x = std.f32.clamp(middle, edge, std.f32.max(1.0 - edge, edge))
+    let id = add_enemy(mut g, kind, x, glyphs.view_of())
+    for e in mut g.enemies {
+        if e.id == id { e.lane = lane }
+    }
+    true
 }
 
 /// Balloons still on enemy `id`, popping or not.

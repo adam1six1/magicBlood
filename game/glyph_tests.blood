@@ -71,3 +71,73 @@ test "a circle-ish loop is nothing" {
 
 /// The stroke read with the default thresholds.
 priv fn read_stroke(pts: [Pt]) -> u64 { read_stroke_with(pts, Recog {}) }
+
+/// The special glyph's shape as a drawn stroke: scaled to `size` pixels, moved to (x, y), with
+/// each point nudged by up to `wobble` pixels and the path filled in between the traced points.
+priv fn special_stroke(x: f32, y: f32, size: f32, wobble: f32, seed: u64) -> Vec<Pt> {
+    let shape = special_shape()
+    let pts: Vec<Pt> = []
+    let r = loop (i: u64 = 0, s: u64 = seed) {
+        if i + 1 >= shape.len() { break s }
+        let a = shape[i]
+        let b = shape[i + 1]
+        let s2 = loop (k: u64 = 0, t: u64 = s) {
+            if k >= 6 { break t }
+            let f = k.to_f32() / 6.0
+            let n1 = ((t >> 7) % 1000).to_f32() / 1000.0 - 0.5
+            let n2 = ((t >> 21) % 1000).to_f32() / 1000.0 - 0.5
+            pts.push(Pt { x: x + (a.x + (b.x - a.x) * f) * size + n1 * 2.0 * wobble, y: y + (a.y + (b.y - a.y) * f) * size + n2 * 2.0 * wobble })
+            continue(k + 1, mix(t))
+        }
+        continue(i + 1, s2)
+    }
+    let last = shape[shape.len() - 1]
+    pts.push(Pt { x: x + last.x * size, y: y + last.y * size })
+    assert r != 1
+    pts
+}
+
+@overflow(wrap)
+priv fn mix(t: u64) -> u64 { t * 6364136223846793005 + 1442695040888963407 }
+
+test "the special glyph reads as itself, drawn neatly, shakily, backwards or stretched" {
+    let clean = special_stroke(200.0, 300.0, 250.0, 0.0, 1)
+    assert read_stroke(clean.view_of()) == GLYPH_SPECIAL
+    for seed in 1..8 {
+        let shaky = special_stroke(200.0, 300.0, 220.0, 5.0, seed)
+        assert read_stroke(shaky.view_of()) == GLYPH_SPECIAL
+    }
+    let back: Vec<Pt> = []
+    let i = clean.len()
+    while i > 0 {
+        i -= 1
+        back.push(clean[i])
+    }
+    assert read_stroke(back.view_of()) == GLYPH_SPECIAL
+    let wide: Vec<Pt> = []
+    for p in clean { wide.push(Pt { x: p.x * 1.3, y: p.y }) }
+    assert read_stroke(wide.view_of()) == GLYPH_SPECIAL
+    assert match_percent(clean.view_of(), GLYPH_SPECIAL) > 90.0
+}
+
+test "the simple symbols and scribbles never read as the special glyph" {
+    let circle: Vec<Pt> = []
+    for i in 0..41 {
+        let a = i.to_f32() / 40.0 * std.f32.TAU
+        circle.push(Pt { x: 150.0 + 80.0 * std.f32.cos(a), y: 300.0 + 80.0 * std.f32.sin(a) })
+    }
+    assert read_stroke(circle.view_of()) == GLYPH_NONE
+    let zig: Vec<Pt> = []
+    for i in 0..9 { zig.push(Pt { x: 50.0 + i.to_f32() * 30.0, y: if i % 2 == 0 { 100.0 } else { 200.0 } }) }
+    assert read_stroke(zig.view_of()) == GLYPH_NONE
+    let s: Vec<Pt> = []
+    for i in 0..41 {
+        let a = i.to_f32() / 40.0 * std.f32.TAU
+        s.push(Pt { x: 150.0 + 60.0 * std.f32.sin(a), y: 100.0 + i.to_f32() * 6.0 })
+    }
+    assert read_stroke(s.view_of()) == GLYPH_NONE
+    // The simple symbols match their own shape far better than the special glyph's.
+    let line: Vec<Pt> = []
+    for k in 0..20 { line.push(Pt { x: k.to_f32() * 10.0, y: 100.0 }) }
+    assert match_percent(line.view_of(), GLYPH_SPECIAL) < SPECIAL_MATCH_PERCENT
+}

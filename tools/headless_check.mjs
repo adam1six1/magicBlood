@@ -79,7 +79,7 @@ class FakeAudioContext {
 Math.random = () => 0.37; // the page seeds the game from this; keep runs the same
 const storage = new Map();
 // Values saved on an earlier visit, under the keys the game has always used.
-storage.set('magicblood.debug', 'Ramp Every: 6\n');
+storage.set('magicblood.debug', 'Gravity: 6\n');
 storage.set('magicblood.best', '2');
 globalThis.localStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) };
 let clipboardText = null;
@@ -192,14 +192,14 @@ fire('pointerdown', 100, 760);
 for (let k = 1; k <= 35; k++) fire('pointermove', 100, 760 - k * 20);
 fire('pointerup', 100, 60);
 runFrames(0.05);
-expectText('debug menu scrolled', 'Grey Fall Time');
+expectText('debug menu scrolled', 'Base Fall Time');
 const field = (row) => inputs.find((i) => i.name === `field${row}`);
 const shownFields = inputs.filter((i) => i.style.display === 'block');
 console.log(`ok  debug fields in view: ${shownFields.map((i) => `${i.name}=${i.value}`).join(', ')}`);
-if (!field(2) || field(2).value !== '6') throw new Error(`saved Ramp Every did not load: ${field(2) && field(2).value}`);
+if (!field(1) || field(1).value !== '6') throw new Error(`saved Gravity did not load: ${field(1) && field(1).value}`);
 console.log('ok  debug values saved on an earlier visit came back');
-const fall = field(3); // Grey Fall Time
-if (!fall || fall.style.display !== 'block') throw new Error('Grey Fall Time field not shown after scrolling');
+const fall = field(0); // Base Fall Time
+if (!fall || fall.style.display !== 'block') throw new Error('Base Fall Time field not shown after scrolling');
 document.activeElement = fall; fall.value = '12.5'; fall.blur();
 runFrames(0.05);
 if (fall.value !== '12.5') throw new Error(`typed Fall Time did not stick: ${fall.value}`);
@@ -209,12 +209,31 @@ if (fall.value !== '12.5') throw new Error(`bad text should keep the old value, 
 document.activeElement = fall; fall.value = '7.5'; fall.blur();
 runFrames(0.05);
 console.log('ok  typing a value applies it and bad text is ignored');
-if (!(storage.get('magicblood.debug') || '').includes('Grey Fall Time: 7.5')) throw new Error(`settings not saved: ${storage.get('magicblood.debug')}`);
+if (!(storage.get('magicblood.debug') || '').includes('Base Fall Time: 7.5')) throw new Error(`settings not saved: ${storage.get('magicblood.debug')}`);
 console.log('ok  debug values saved on the device');
 tap(W / 2, 36);
-if (!clipboardText || !clipboardText.includes('Grey Fall Time: 7.5')) throw new Error(`Copy did not copy: ${clipboardText}`);
+if (!clipboardText || !clipboardText.includes('Base Fall Time: 7.5')) throw new Error(`Copy did not copy: ${clipboardText}`);
 console.log(`ok  Copy copied ${JSON.stringify(clipboardText)}`);
 expectText('copy feedback', 'Copied');
+// The Spawn Cap block editor: back to the top of the list, a short scroll, then its link.
+fire('pointerdown', 100, 100);
+for (let k = 1; k <= 40; k++) fire('pointermove', 100, 100 + k * 40);
+fire('pointerup', 100, 1700);
+fire('pointerdown', 100, 760);
+for (let k = 1; k <= 20; k++) fire('pointermove', 100, 760 - k * 12);
+fire('pointerup', 100, 520);
+runFrames(0.05);
+tap(195, 688);
+expectText('spawn cap editor', 'Spawn Cap');
+expectText('spawn cap editor text view', 'Time | × 0.08 | + 3 | Min 10');
+const mul = field(10002);
+if (!mul || mul.style.display !== 'block' || mul.value !== '0.08') throw new Error(`× block field missing: ${mul && mul.value}`);
+document.activeElement = mul; mul.value = '0.1'; mul.blur();
+runFrames(0.05);
+if (!(storage.get('magicblood.debug') || '').includes('Spawn Cap: Time | × 0.1 | + 3 | Min 10')) throw new Error(`edited stack not saved: ${storage.get('magicblood.debug')}`);
+console.log('ok  typing in a block saves the stack');
+tap(68, 36);
+expectText('editor Back returns to the debug menu', 'Spawn now');
 tap(68, 36);
 if (inputs.some((i) => i.style.display !== 'none')) throw new Error('debug fields still showing after Back');
 console.log('ok  Back closes the debug menu');
@@ -236,7 +255,7 @@ tap(W / 2, H * 0.42 + 74 * 2 + 29);
 expectText('quit to home', 'Play');
 expectText('quit to home', 'Refresh');
 tap(W / 2, H * 0.45 + 74 + 29);
-if (!(storage.get('magicblood.debug') || '').includes('Grey Fall Time: 7\n')) throw new Error(`Refresh did not reset saved values: ${storage.get('magicblood.debug')}`);
+if (!(storage.get('magicblood.debug') || '').includes('Base Fall Time: 7\n')) throw new Error(`Refresh did not reset saved values: ${storage.get('magicblood.debug')}`);
 console.log('ok  Refresh reset the saved debug values');
 if (!reloadedTo || !reloadedTo.startsWith('/magicBlood/?fresh=')) throw new Error(`Refresh did not reload: ${reloadedTo}`);
 console.log(`ok  Refresh reloads ${reloadedTo}`);

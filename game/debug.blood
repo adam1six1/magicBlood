@@ -4,54 +4,53 @@
 /// bar. It opens from the Debug button beside the pause button.
 namespace magicblood
 
-// Magic Blood's value ids. The first five keep the ids (and names) they have always had, so
-// values saved before still load.
-pub const ROW_SPAWN_INTERVAL: u64 = 0
-pub const ROW_RAMP_MULTIPLIER: u64 = 1
-pub const ROW_RAMP_EVERY: u64 = 2
-pub const ROW_GREY_FALL: u64 = 3
-pub const ROW_YELLOW_FALL: u64 = 4
-pub const ROW_MIN_INTERVAL: u64 = 5
+// Magic Blood's value ids. Saved text goes by name, so ids can change freely.
+pub const ROW_BASE_FALL: u64 = 0
+pub const ROW_GRAVITY: u64 = 1
+pub const ROW_LANES: u64 = 2
+pub const ROW_GREY_SPEED: u64 = 3
+pub const ROW_GREY_MIN: u64 = 4
+pub const ROW_GREY_MAX: u64 = 5
 pub const ROW_YELLOW_CHANCE: u64 = 6
-pub const ROW_GREY_MIN: u64 = 7
-pub const ROW_GREY_MAX: u64 = 8
-pub const ROW_YELLOW_BALLOONS: u64 = 9
-pub const ROW_GRAVITY: u64 = 10
-pub const ROW_STAGGER: u64 = 11
-pub const ROW_PITCH_STEP: u64 = 12
-pub const ROW_SLIDE: u64 = 13
-pub const ROW_METER_MAX: u64 = 14
-pub const ROW_METER_POWER: u64 = 15
+pub const ROW_YELLOW_SPEED: u64 = 7
+pub const ROW_YELLOW_BALLOONS: u64 = 8
+pub const ROW_SPECIAL_CHANCE: u64 = 9
+pub const ROW_SPECIAL_SPEED: u64 = 10
+pub const ROW_LANE_OPENS: u64 = 11
+pub const ROW_STAGGER: u64 = 12
+pub const ROW_PITCH_STEP: u64 = 13
+pub const ROW_SLIDE: u64 = 14
+pub const ROW_METER_MAX: u64 = 15
+pub const ROW_METER_POWER: u64 = 16
 /// The shared rows (`shared_tune`) start here.
-pub const ROW_SHARED: u64 = 16
-pub const DEBUG_ROWS: u64 = 26
-
-/// Ramp steps never bring the spawn interval below this many seconds (the Min Interval default).
-pub const MIN_INTERVAL: f32 = 0.1
+pub const ROW_SHARED: u64 = 17
+pub const DEBUG_ROWS: u64 = 28
 
 pub fn mb_tune(id: u64) -> Tune {
-    if id == ROW_SPAWN_INTERVAL {
-        Tune { section: "Spawning", name: "Spawn Interval", unit: "seconds between enemies", lo: 0.1, hi: 10.0, def: SPAWN_SECONDS }
-    } else if id == ROW_RAMP_MULTIPLIER {
-        Tune { section: "Spawning", name: "Ramp Multiplier", unit: "times, each step", lo: 0.1, hi: 2.0, def: RAMP_MULTIPLIER }
-    } else if id == ROW_RAMP_EVERY {
-        Tune { section: "Spawning", name: "Ramp Every", unit: "seconds", lo: 0.5, hi: 600.0, def: RAMP_SECONDS }
-    } else if id == ROW_MIN_INTERVAL {
-        Tune { section: "Spawning", name: "Min Interval", unit: "seconds; the ramp stops here", lo: 0.02, hi: 10.0, def: MIN_INTERVAL }
-    } else if id == ROW_YELLOW_CHANCE {
-        Tune { section: "Spawning", name: "Yellow Chance", unit: "% of enemies", lo: 0.0, hi: 100.0, def: YELLOW_CHANCE * 100.0 }
-    } else if id == ROW_GREY_MIN {
-        Tune { section: "Balloons", name: "Grey Min Balloons", unit: "balloons", lo: 1.0, hi: 4.0, def: 1.0, whole: true }
-    } else if id == ROW_GREY_MAX {
-        Tune { section: "Balloons", name: "Grey Max Balloons", unit: "balloons", lo: 1.0, hi: 4.0, def: GREY_MAX_BALLOONS.to_f32(), whole: true }
-    } else if id == ROW_YELLOW_BALLOONS {
-        Tune { section: "Balloons", name: "Yellow Balloons", unit: "balloons, at most one per symbol", lo: 1.0, hi: 10.0, def: YELLOW_BALLOONS.to_f32(), whole: true }
-    } else if id == ROW_GREY_FALL {
-        Tune { section: "Falling", name: "Grey Fall Time", unit: "seconds", lo: 0.5, hi: 60.0, def: GREY_FALL_SECONDS }
-    } else if id == ROW_YELLOW_FALL {
-        Tune { section: "Falling", name: "Yellow Fall Time", unit: "seconds", lo: 0.5, hi: 60.0, def: YELLOW_FALL_SECONDS }
+    if id == ROW_BASE_FALL {
+        Tune { section: "Falling", name: "Base Fall Time", unit: "seconds ceiling to floor at speed 1", lo: 0.5, hi: 60.0, def: GREY_FALL_SECONDS }
     } else if id == ROW_GRAVITY {
         Tune { section: "Falling", name: "Gravity", unit: "how fast dead enemies drop", lo: 0.1, hi: 50.0, def: GRAVITY }
+    } else if id == ROW_LANES {
+        Tune { section: "Spawning", name: "Lanes", unit: "lanes enemies fall in", lo: 1.0, hi: 5.0, def: LANES.to_f32(), whole: true }
+    } else if id == ROW_GREY_SPEED {
+        Tune { section: "Grey", name: "Grey Speed", unit: "times the base fall speed", lo: 0.1, hi: 5.0, def: 1.0 }
+    } else if id == ROW_GREY_MIN {
+        Tune { section: "Grey", name: "Grey Min Balloons", unit: "balloons", lo: 1.0, hi: 4.0, def: 1.0, whole: true }
+    } else if id == ROW_GREY_MAX {
+        Tune { section: "Grey", name: "Grey Max Balloons", unit: "balloons", lo: 1.0, hi: 4.0, def: GREY_MAX_BALLOONS.to_f32(), whole: true }
+    } else if id == ROW_YELLOW_CHANCE {
+        Tune { section: "Yellow", name: "Yellow Chance", unit: "% of spawns", lo: 0.0, hi: 100.0, def: YELLOW_CHANCE * 100.0 }
+    } else if id == ROW_YELLOW_SPEED {
+        Tune { section: "Yellow", name: "Yellow Speed", unit: "times the base fall speed", lo: 0.1, hi: 5.0, def: YELLOW_SPEED }
+    } else if id == ROW_YELLOW_BALLOONS {
+        Tune { section: "Yellow", name: "Yellow Balloons", unit: "balloons, at most one per symbol", lo: 1.0, hi: 10.0, def: YELLOW_BALLOONS.to_f32(), whole: true }
+    } else if id == ROW_SPECIAL_CHANCE {
+        Tune { section: "Special", name: "Special Chance", unit: "% of spawns", lo: 0.0, hi: 100.0, def: SPECIAL_CHANCE * 100.0 }
+    } else if id == ROW_SPECIAL_SPEED {
+        Tune { section: "Special", name: "Special Speed", unit: "times the base fall speed", lo: 0.1, hi: 5.0, def: SPECIAL_SPEED }
+    } else if id == ROW_LANE_OPENS {
+        Tune { section: "Special", name: "Lane Opens At", unit: "% of the way down; its lane stays clear till then", lo: 0.0, hi: 100.0, def: LANE_OPENS * 100.0 }
     } else if id == ROW_STAGGER {
         Tune { section: "Popping", name: "Stagger", unit: "seconds between chained pops", lo: 0.0, hi: 2.0, def: STAGGER_SECONDS }
     } else if id == ROW_PITCH_STEP {
@@ -73,19 +72,34 @@ pub fn mb_tunes() -> Vec<Tune> {
     all
 }
 
-/// The order Magic Blood's values appear in the menu and in the saved text.
+/// The main debug page's values, in order (the enemy values are on the Enemies page).
 pub fn mb_order() -> Vec<u64> {
     [
         ROW_SHARED + SH_TIME_SCALE, ROW_SHARED + SH_INVINCIBLE, ROW_SHARED + SH_PAUSE_SPAWN,
         ROW_SHARED + SH_HITBOXES, ROW_SHARED + SH_STATS,
-        ROW_SPAWN_INTERVAL, ROW_RAMP_MULTIPLIER, ROW_RAMP_EVERY, ROW_MIN_INTERVAL, ROW_YELLOW_CHANCE,
-        ROW_GREY_MIN, ROW_GREY_MAX, ROW_YELLOW_BALLOONS,
-        ROW_GREY_FALL, ROW_YELLOW_FALL, ROW_GRAVITY,
+        ROW_LANES,
+        ROW_BASE_FALL, ROW_GRAVITY,
         ROW_STAGGER, ROW_PITCH_STEP, ROW_SLIDE,
         ROW_METER_MAX, ROW_METER_POWER,
         ROW_SHARED + SH_TILT, ROW_SHARED + SH_MIN_STROKE, ROW_SHARED + SH_STRAIGHT,
-        ROW_SHARED + SH_DEPTH, ROW_SHARED + SH_BEND,
+        ROW_SHARED + SH_DEPTH, ROW_SHARED + SH_BEND, ROW_SHARED + SH_SPECIAL_MATCH,
     ]
+}
+
+/// The Enemies page's values: a section per kind.
+pub fn mb_enemy_order() -> Vec<u64> {
+    [
+        ROW_GREY_SPEED, ROW_GREY_MIN, ROW_GREY_MAX,
+        ROW_YELLOW_CHANCE, ROW_YELLOW_SPEED, ROW_YELLOW_BALLOONS,
+        ROW_SPECIAL_CHANCE, ROW_SPECIAL_SPEED, ROW_LANE_OPENS,
+    ]
+}
+
+/// Every value, for the saved text and Copy.
+pub fn mb_all_order() -> Vec<u64> {
+    let all = mb_order()
+    for id in mb_enemy_order() { all.push(id) }
+    all
 }
 
 /// Magic Blood's value `id`.
@@ -96,30 +110,29 @@ pub fn mb_on(g: MagicBlood, shared: u64) -> bool { g.tune[ROW_SHARED + shared] >
 /// Sets value `id` to `v`, pulled inside its limits, and applies it right away.
 pub fn set_row(mut g: MagicBlood, id: u64, v: f32) {
     if id >= DEBUG_ROWS { return }
-    let next = tune_fix(mb_tune(id), v)
-    g.tune[id] = next
-    if id == ROW_SPAWN_INTERVAL {
-        g.current_interval = next
-        g.spawn_timer = std.f32.min(g.spawn_timer, next)
-    }
+    g.tune[id] = tune_fix(mb_tune(id), v)
     g.settings_dirty = true
 }
 
 /// Every debug value back to its default.
 pub fn reset_settings(mut g: MagicBlood) {
     g.tune = tune_defaults(mb_tunes())
-    g.current_interval = SPAWN_SECONDS
+    g.stacks = default_stacks()
     g.settings_dirty = true
 }
 
-/// All debug values as "Name: value" lines, in menu order.
+/// All debug values as "Name: value" lines, then the difficulty stacks.
 pub fn settings_text(g: MagicBlood) -> str {
-    tunes_text(mb_tunes(), g.tune.view_of(), mb_order().view_of())
+    let s = tunes_text(mb_tunes(), g.tune.view_of(), mb_all_order().view_of())
+    s.push(stacks_text(g.stacks.view_of()))
+    s
 }
 
 /// Reads text in the `settings_text` form and applies every line it recognizes.
 pub fn load_settings(mut g: MagicBlood, text: str) {
     for (id, v) in tunes_read(mb_tunes(), text) { set_row(mut g, id, v) }
+    load_stacks(mut g.stacks, text)
+    g.settings_dirty = true
 }
 
 /// Applies a value the player typed into `id`'s field. Bad text is ignored and the old value stays.
@@ -170,6 +183,8 @@ pub const ITEM_NUMBER: u64 = 1
 pub const ITEM_TOGGLE: u64 = 2
 pub const ITEM_ACTION: u64 = 3
 pub const ITEM_STAT: u64 = 4
+/// Opens another page or screen: a label, a line under it, and a ">".
+pub const ITEM_LINK: u64 = 5
 
 /// One line of the debug menu. `id` is the value's id (number and toggle rows) or the action's
 /// id; `detail` is the unit or the stat's value; `text` is what the field or button shows.
@@ -198,6 +213,8 @@ pub fn item_height(kind: u64) -> f32 {
         32.0
     } else if kind == ITEM_ACTION {
         62.0
+    } else if kind == ITEM_LINK {
+        64.0
     } else {
         60.0
     }
@@ -225,24 +242,29 @@ pub fn reset_rect(a: App) -> Rect { bar_rect(a, 2) }
 /// Each row's top on screen, after scrolling, and the list's full height.
 pub fn debug_layout(a: App, items: [DebugItem]) -> (Vec<f32>, f32) {
     let tops: Vec<f32> = []
-    let y = DEBUG_BAR + 8.0 - a.debug_scroll
+    let y = list_top(a) + 8.0 - a.debug_scroll
     for it in items {
         tops.push(y)
         y += item_height(it.kind)
     }
-    (tops, y + a.debug_scroll - DEBUG_BAR + 24.0)
+    (tops, y + a.debug_scroll - list_top(a) + 24.0)
 }
 
 /// How far the list can scroll.
 pub fn debug_scroll_max(a: App) -> f32 {
     let items = debug_items(a)
     let (_, total) = debug_layout(a, items.view_of())
-    std.f32.max(total - (a.h - DEBUG_BAR), 0.0)
+    std.f32.max(total - (a.h - list_top(a)), 0.0)
+}
+
+/// Where the list starts: under the bar, and under the page name on a sub page.
+pub fn list_top(a: App) -> f32 {
+    if a.debug_page == PAGE_MAIN { DEBUG_BAR } else { DEBUG_BAR + 28.0 }
 }
 
 /// Whether a row is fully inside the list's window (under the bar, above the bottom).
 pub fn row_in_view(a: App, top: f32, kind: u64) -> bool {
-    top >= DEBUG_BAR && top + item_height(kind) <= a.h
+    top >= list_top(a) && top + item_height(kind) <= a.h
 }
 
 /// Where a number row's field sits. The page puts a real text field there.
@@ -255,6 +277,11 @@ pub fn toggle_rect_at(a: App, top: f32) -> Rect {
     Rect { x: a.w - 16.0 - 96.0, y: top + 8.0, w: 96.0, h: 44.0 }
 }
 
+/// A link row's button, the row's full width.
+pub fn link_rect_at(a: App, top: f32) -> Rect {
+    Rect { x: 16.0, y: top + 4.0, w: a.w - 32.0, h: 56.0 }
+}
+
 /// An action row's button, the row's full width.
 pub fn action_rect_at(a: App, top: f32) -> Rect {
     Rect { x: 16.0, y: top + 4.0, w: a.w - 32.0, h: 52.0 }
@@ -264,13 +291,14 @@ pub fn debug_button_at(a: App, p: Pt) -> u64 {
     if back_rect(a).contains(p) { return BUTTON_BACK }
     if copy_rect(a).contains(p) { return BUTTON_COPY }
     if reset_rect(a).contains(p) { return BUTTON_RESET }
-    if p.y < DEBUG_BAR { return BUTTON_NONE }
+    if p.y < list_top(a) { return BUTTON_NONE }
     let items = debug_items(a)
     let (tops, _) = debug_layout(a, items.view_of())
     for i in 0..items.len() {
         let it = items[i]
         if it.kind == ITEM_TOGGLE && toggle_rect_at(a, tops[i]).contains(p) { return BUTTON_ITEM + i }
         if it.kind == ITEM_ACTION && action_rect_at(a, tops[i]).contains(p) { return BUTTON_ITEM + i }
+        if it.kind == ITEM_LINK && link_rect_at(a, tops[i]).contains(p) { return BUTTON_ITEM + i }
     }
     BUTTON_NONE
 }
@@ -282,7 +310,7 @@ pub fn draw_debug(mut out: [u8], mut pen: Pen, a: App) {
         let it = items[i]
         let top = tops[i]
         let h = item_height(it.kind)
-        if top + h < DEBUG_BAR || top > a.h { continue }
+        if top + h < list_top(a) || top > a.h { continue }
         if it.kind == ITEM_SECTION {
             text(mut out, mut pen, 16.0, top + 30.0, 15.0, COLOR_DIM, ALIGN_LEFT, it.label)
             let rule: [Pt; 2] = [Pt { x: 16.0, y: top + 44.0 }, Pt { x: a.w - 16.0, y: top + 44.0 }]
@@ -303,6 +331,13 @@ pub fn draw_debug(mut out: [u8], mut pen: Pen, a: App) {
             text(mut out, mut pen, b.x + b.w * 0.5, b.y + b.h * 0.5, 18.0, COLOR_TEXT, ALIGN_CENTER, it.text)
         } else if it.kind == ITEM_ACTION {
             draw_button(mut out, mut pen, action_rect_at(a, top), it.label)
+        } else if it.kind == ITEM_LINK {
+            let b = link_rect_at(a, top)
+            box(mut out, mut pen, b, 14.0, COLOR_BUTTON)
+            box_outline(mut out, mut pen, b, 14.0, 2.0, COLOR_BUTTON_EDGE)
+            text(mut out, mut pen, b.x + 14.0, b.y + 20.0, 17.0, COLOR_TEXT, ALIGN_LEFT, it.label)
+            text(mut out, mut pen, b.x + 14.0, b.y + 41.0, 12.0, COLOR_DIM, ALIGN_LEFT, it.detail)
+            text(mut out, mut pen, b.x + b.w - 14.0, b.y + b.h * 0.5, 24.0, COLOR_DIM, ALIGN_RIGHT, ">")
         } else {
             text(mut out, mut pen, 16.0, top + 16.0, 16.0, COLOR_DIM, ALIGN_LEFT, it.label)
             text(mut out, mut pen, a.w - 16.0, top + 16.0, 16.0, COLOR_TEXT, ALIGN_RIGHT, it.detail)
@@ -315,6 +350,10 @@ pub fn draw_debug(mut out: [u8], mut pen: Pen, a: App) {
     draw_button(mut out, mut pen, back_rect(a), "Back")
     draw_button(mut out, mut pen, copy_rect(a), if a.copied_timer > 0.0 { "Copied" } else { "Copy" })
     draw_button(mut out, mut pen, reset_rect(a), "Reset")
+    if a.debug_page == PAGE_ENEMIES {
+        box(mut out, mut pen, Rect { x: 0.0, y: DEBUG_BAR, w: a.w, h: 28.0 }, 0.0, COLOR_BG)
+        text(mut out, mut pen, a.w * 0.5, DEBUG_BAR + 14.0, 14.0, COLOR_DIM, ALIGN_CENTER, "Enemies")
+    }
 }
 
 pub fn draw_debug_button(mut out: [u8], mut pen: Pen, a: App) {
