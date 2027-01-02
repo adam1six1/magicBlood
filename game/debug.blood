@@ -29,7 +29,9 @@ pub const ROW_PLAIN: u64 = 17
 pub const ROW_SHOW: u64 = 20
 /// The shared rows (`shared_tune`) start here.
 pub const ROW_SHARED: u64 = 23
-pub const DEBUG_ROWS: u64 = 34
+/// How far the block editor's graph goes (its Max Time box; not listed in the menu).
+pub const ROW_GRAPH: u64 = 34
+pub const DEBUG_ROWS: u64 = 35
 
 pub fn mb_tune(id: u64) -> Tune {
     if id == ROW_BASE_FALL {
@@ -70,6 +72,8 @@ pub fn mb_tune(id: u64) -> Tune {
         plain_tune(id - ROW_PLAIN)
     } else if id >= ROW_SHOW && id < ROW_SHOW + DIFF_COUNT {
         show_tune(id - ROW_SHOW)
+    } else if id == ROW_GRAPH {
+        graph_tune()
     } else {
         shared_tune(id - ROW_SHARED)
     }
@@ -110,6 +114,7 @@ pub fn mb_enemy_order() -> Vec<u64> {
 pub fn mb_all_order() -> Vec<u64> {
     let all = mb_order()
     for id in mb_enemy_order() { all.push(id) }
+    all.push(ROW_GRAPH)
     all
 }
 
@@ -216,6 +221,11 @@ pub fn plain_tune(d: u64) -> Tune {
 }
 
 /// Adam, Jan 2: a switch per difficulty value to show its live value while playing.
+/// The block editor's Max Time box: how many seconds its graph covers.
+pub fn graph_tune() -> Tune {
+    Tune { section: "Difficulty", name: "Graph Max Time", unit: "seconds the block editor's graph covers", lo: 10.0, hi: 3600.0, def: GRAPH_SECONDS, whole: true }
+}
+
 pub fn show_tune(d: u64) -> Tune { toggle_tune("Difficulty", "Show ${diff_name(d)}", "its value on screen while playing") }
 
 pub fn tune_items(specs: Vec<Tune>, values: [f32], order: [u64]) -> Vec<DebugItem> {

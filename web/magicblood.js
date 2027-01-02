@@ -172,12 +172,16 @@ const inputs = new Map();
 
 function placeFields(e, game) {
   const shown = new Set();
-  for (const [row, x, y, w, h, text] of fieldOps) {
+  for (const [word, x, y, w, h, text] of fieldOps) {
+    // Blood marks fields that take negative numbers; iPhones' decimal keypad has no minus sign, so
+    // those get the number keyboard that does.
+    const signed = (word & 0x40000000) !== 0;
+    const row = word & 0x3fffffff;
     let input = inputs.get(row);
     if (!input) {
       input = document.createElement('input');
-      input.type = 'text';
-      input.inputMode = 'decimal';
+      input.type = signed ? 'number' : 'text';
+      if (signed) input.step = 'any'; else input.inputMode = 'decimal';
       input.enterKeyHint = 'done';
       input.autocomplete = 'off';
       input.className = 'field';
@@ -192,7 +196,7 @@ function placeFields(e, game) {
       };
       input.addEventListener('change', send);
       input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') input.blur(); });
-      input.addEventListener('focus', () => input.select && input.select());
+      input.addEventListener('focus', () => { try { input.select && input.select(); } catch { /* not every field can */ } });
       document.body.appendChild(input);
       inputs.set(row, input);
     }
@@ -309,6 +313,18 @@ function copyPending(e, game) {
   }
 }
 
+// The block editor's Paste: right after a tap, asks Blood whether Paste was pressed, then reads
+// the clipboard (the phone may ask the player to allow it) and hands the text back to Blood.
+function pastePending(e, game) {
+  if (!e.mb_take_paste(game)) return;
+  const give = (text, ok) => withText(e, text, (p, l) => e.mb_paste(game, p, l, ok));
+  if (navigator.clipboard && navigator.clipboard.readText) {
+    navigator.clipboard.readText().then((text) => give(text, 1), () => give('', 0));
+  } else {
+    give('', 0);
+  }
+}
+
 // Glyph Maker's Copy image: right after a tap, asks Blood whether the tap asked for a picture.
 // Blood writes its width, height and draw commands (only CLEAR and POLYLINE); the page draws them
 // on a spare canvas and puts the PNG on the clipboard. The clipboard write starts inside the tap,
@@ -408,7 +424,7 @@ async function main() {
     fingers.delete(ev.pointerId);
     if (kind === 2) unlockAudio();
     e.mb_pointer(game, id, kind, ...at(ev));
-    if (kind === 2) { copyPending(e, game); copyImagePending(e, game); }
+    if (kind === 2) { copyPending(e, game); copyImagePending(e, game); pastePending(e, game); }
   };
   canvas.addEventListener('pointerup', end(2));
   canvas.addEventListener('pointercancel', end(3));

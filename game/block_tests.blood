@@ -129,44 +129,119 @@ test "a block moves by its grip, and goes with its X or a swipe left" {
     assert game_stack(a, DIFF_CAP).len() == 2
 }
 
-test "a slot cycles to Group, which adds an indented mini stack worked out first" {
+test "a slot set to Group adds a Group start, its first block and a Group end, in one color" {
     let a = editor_with("10 | − 2")
     for _ in 0..4 { tap_at(mut a, mid(var_rect(a, 1))) }
     let s = game_stack(a, DIFF_CAP)
-    assert s[1].var == VAR_GROUP && s.len() == 3 && s[2].depth == 1
+    assert s[1].var == VAR_GROUP && s.len() == 4 && s[2].kind == BK_START && s[3].kind == BK_END
     assert cap_text(a) == "10 | − (2)"
-    assert row_rect(a, 2).x == row_rect(a, 1).x + INDENT
-    // Inside the group: Time × 0.5, by making its start Time and dropping × under it.
+    // No indenting: the rows line up, and the group's rows share one color.
+    assert row_rect(a, 2).x == row_rect(a, 1).x
+    let colors = row_colors(s.view_of())
+    assert colors[0] == 0 && colors[1] != 0 && colors[2] == colors[1] && colors[3] == colors[1]
+    // Inside the group: Time × 0.5, by making its start Time and dropping × above the Group end.
     tap_at(mut a, mid(var_rect(a, 2)))
     drag(mut a, mid(palette_rect(a, pal(BK_MUL))), Pt { x: 300.0, y: row_rect(a, 3).y + 2.0 })
     debug_type(mut a, BLOCK_FIELD + 3 * 2, "0.5")
     assert cap_text(a) == "10 | − (Time | × 0.5)"
     tick(mut a, 0.016)
-    // Dragged to the far left under the group, a block goes back to the outer stack.
-    drag(mut a, mid(palette_rect(a, pal(BK_ADD))), Pt { x: 20.0, y: row_rect(a, 4).y + 2.0 })
+    // Dropped under the Group end, a block is outside the group.
+    let end = row_rect(a, 4)
+    drag(mut a, mid(palette_rect(a, pal(BK_ADD))), Pt { x: 200.0, y: end.y + end.h + 2.0 })
     assert cap_text(a) == "10 | − (Time | × 0.5) | + 0"
-    // Moving the − takes its group along.
-    drag(mut a, mid(handle_rect(a, 1)), Pt { x: 20.0, y: row_rect(a, 5).y + 30.0 })
+    // Dragging the Group end down past it pulls it in.
+    let last = row_rect(a, 5)
+    drag(mut a, mid(handle_rect(a, 4)), Pt { x: 30.0, y: last.y + last.h + 10.0 })
+    assert cap_text(a) == "10 | − (Time | × 0.5 | + 0)"
+    // Dragging a row above the Group start takes it out.
+    drag(mut a, mid(handle_rect(a, 4)), Pt { x: 30.0, y: row_rect(a, 1).y + 2.0 })
     assert cap_text(a) == "10 | + 0 | − (Time | × 0.5)"
-    // The group's first block can't move; its X removes the whole group.
-    assert !can_move(game_stack(a, DIFF_CAP).view_of(), 3)
-    tap_at(mut a, mid(delete_rect(a, 3)))
-    assert cap_text(a) == "10 | + 0 | − 2"
+    // The Group start takes its whole group along.
+    drag(mut a, mid(handle_rect(a, 2)), Pt { x: 30.0, y: row_rect(a, 1).y + 2.0 })
+    assert cap_text(a) == "10 | − (Time | × 0.5) | + 0"
+    // The group's first block can't move or go, and the Group end has no X.
+    let t = game_stack(a, DIFF_CAP)
+    assert !can_move(t.view_of(), 2) && !can_delete(t.view_of(), 2)
+    assert can_move(t.view_of(), 4) && !can_delete(t.view_of(), 4)
+    assert block_button_at(a, mid(delete_rect(a, 4))) != BUTTON_BLOCK_DELETE + 4
+    // Dragging the Group end up pushes rows out. It can't go above its group's first block, so
+    // dropped there it lands just under it.
+    drag(mut a, mid(handle_rect(a, 4)), Pt { x: 30.0, y: row_rect(a, 2).y + 2.0 })
+    assert cap_text(a) == "10 | − (Time) | × 0.5 | + 0"
+}
+
+test "a group goes by its start's X, which asks whether its rows go too" {
+    let text = "10 | − (Time | × 0.5) | + 1"
+    let a = editor_with(text)
+    tap_at(mut a, mid(delete_rect(a, 1)))
+    assert a.block_confirm == 1
+    assert cap_text(a) == text
+    let buf: [u8; 131072] = [0u8; 131072]
+    assert render(mut buf, a) > 0
+    // Cancel changes nothing.
+    tap_at(mut a, mid(confirm_rect(a, 2)))
+    assert a.block_confirm == NO_ROW && cap_text(a) == text
+    // Keep: the rows stay, the group's start takes the Group start's step.
+    tap_at(mut a, mid(delete_rect(a, 1)))
+    tap_at(mut a, mid(confirm_rect(a, 1)))
+    assert cap_text(a) == "10 | − Time | × 0.5 | + 1"
+    assert game_stack(a, DIFF_CAP).len() == 4
+    // Delete: the rows inside go too.
+    let b = editor_with(text)
+    tap_at(mut b, mid(delete_rect(b, 1)))
+    tap_at(mut b, mid(confirm_rect(b, 0)))
+    assert cap_text(b) == "10 | + 1"
+    // Tapping a slot that says Group asks the same.
+    let c = editor_with(text)
+    tap_at(mut c, mid(var_rect(c, 1)))
+    assert c.block_confirm == 1
+    // A group inside a group keeps its own group when the outer one goes.
+    let d = editor_with("10 | − (Time | × (2 | + 1))")
+    tap_at(mut d, mid(delete_rect(d, 1)))
+    tap_at(mut d, mid(confirm_rect(d, 1)))
+    assert cap_text(d) == "10 | − Time | × (2 | + 1)"
 }
 
 test "groups nest three deep at most, and a stack holds ten blocks" {
     let a = editor_with("1 | + (2 | + (3 | + (4)))")
     let s = game_stack(a, DIFF_CAP)
-    assert s.len() == 7 && s[6].depth == 3
+    assert s.len() == 10 && s[6].depth == 3 && block_count(s.view_of()) == 7
     // The deepest block's slot skips Group.
     for _ in 0..4 { tap_at(mut a, mid(var_rect(a, 6))) }
     assert game_stack(a, DIFF_CAP)[6].var == VAR_NUMBER
     for _ in 0..10 { tap_at(mut a, mid(palette_rect(a, pal(BK_ADD)))) }
-    assert game_stack(a, DIFF_CAP).len() == MAX_BLOCKS
-    // A full stack skips Group too.
-    for _ in 0..4 { tap_at(mut a, mid(var_rect(a, 8))) }
-    assert game_stack(a, DIFF_CAP).len() == MAX_BLOCKS
-    assert game_stack(a, DIFF_CAP)[8].var == VAR_NUMBER
+    assert block_count(game_stack(a, DIFF_CAP).view_of()) == MAX_BLOCKS
+    // A full stack skips Group too. The rows squeeze to fit the column.
+    for _ in 0..4 { tap_at(mut a, mid(var_rect(a, 11))) }
+    assert block_count(game_stack(a, DIFF_CAP).view_of()) == MAX_BLOCKS
+    assert game_stack(a, DIFF_CAP)[11].var == VAR_NUMBER
+    let bottom = row_rect(a, 12)
+    assert bottom.y + bottom.h <= graph_rect(a).y
+}
+
+test "Copy and Paste in the editor's bar copy one equation and read one back" {
+    let a = editor_with("Time | × 0.08 | + (Score | ÷ 4) | Min 10")
+    tap_at(mut a, mid(blocks_bar_rect(a, 1)))
+    assert a.clipboard == "Time | × 0.08 | + (Score | ÷ 4) | Min 10"
+    tap_at(mut a, mid(blocks_bar_rect(a, 2)))
+    assert a.paste_requested
+    paste_stack(mut a, "1 | × Time | ÷ 20 | Max 1 | Min 10", true)
+    assert cap_text(a) == "1 | × Time | ÷ 20 | Max 1 | Min 10"
+    // The debug menu's Copy text works too: this value's line is used.
+    paste_stack(mut a, "Lanes: 3\nSpawn Cap: 999\nBase Speed: 2\n", true)
+    assert cap_text(a) == "999"
+    // A group with no end closes at the bottom, and the editor says so.
+    paste_stack(mut a, "10 | − (Time | × 0.5", true)
+    assert cap_text(a) == "10 | − (Time | × 0.5)"
+    assert (a.block_note.find("no end") ?? std.u64.MAX) != std.u64.MAX
+    // Bad text, an empty clipboard or one the page couldn't read change nothing.
+    paste_stack(mut a, "hello", true)
+    paste_stack(mut a, "", true)
+    paste_stack(mut a, "1 | + 2", false)
+    assert cap_text(a) == "10 | − (Time | × 0.5)"
+    paste_stack(mut a, "-5 | × -2", true)
+    assert cap_text(a) == "-5 | × -2"
+    assert run_stack(game_stack(a, DIFF_CAP).view_of(), Vars {}) == 10.0
 }
 
 test "slots cycle through the variables and take typed numbers" {
@@ -176,7 +251,10 @@ test "slots cycle through the variables and take typed numbers" {
     tap_at(mut a, mid(var_rect(a, 0)))
     tap_at(mut a, mid(var_rect(a, 0)))
     assert game_stack(a, DIFF_CAP)[0].var == VAR_GROUP
+    assert cap_text(a) == "(0) | × 0.08 | + 3 | Min 10"
+    // Tapping Group again asks; keeping the rows turns it back into a plain start.
     tap_at(mut a, mid(var_rect(a, 0)))
+    tap_at(mut a, mid(confirm_rect(a, 1)))
     assert game_stack(a, DIFF_CAP)[0].var == VAR_NUMBER
     debug_type(mut a, BLOCK_FIELD + 0, "4,5")
     debug_type(mut a, BLOCK_FIELD + 2, "-2")
@@ -201,9 +279,15 @@ test "the editor draws, empty, full and mid-drag, and its graph follows the stac
     assert render(mut buf, b) > 0
     pointer_cancel(mut b, 1)
     let c = editor_with("Time | × 0.08 | + 3 | Min 10")
-    let points = graph_points(game_stack(c, DIFF_CAP).view_of(), DIFF_CAP, 5.0)
+    let points = graph_points(game_stack(c, DIFF_CAP).view_of(), DIFF_CAP, 5.0, game_graph_time(c))
     assert points[0] == 3.0 && points[60] == 10.0
     assert !uses_score(game_stack(c, DIFF_CAP).view_of())
-    let flat = graph_points([], DIFF_CAP, 5.0)
+    // The Max Time box sets how far the graph goes, and saves with the debug values.
+    debug_type(mut c, game_graph_row(c), "50")
+    assert game_graph_time(c) == 50.0
+    let short = graph_points(game_stack(c, DIFF_CAP).view_of(), DIFF_CAP, 5.0, game_graph_time(c))
+    assert short[60] == 7.0
+    assert (settings_text(c.magic_blood).find("Graph Max Time: 50\n") ?? std.u64.MAX) != std.u64.MAX
+    let flat = graph_points([], DIFF_CAP, 5.0, 180.0)
     assert flat[0] == 5.0 && flat[60] == 5.0
 }

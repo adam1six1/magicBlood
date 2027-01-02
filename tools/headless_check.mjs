@@ -87,6 +87,7 @@ let clipboardImage = null;
 globalThis.ClipboardItem = class { constructor(items) { this.items = items; } };
 Object.defineProperty(globalThis, 'navigator', { value: { clipboard: {
   writeText: async (t) => { clipboardText = t; },
+  readText: async () => clipboardText || '',
   write: async (list) => { clipboardImage = await list[0].items['image/png']; },
 } }, configurable: true });
 globalThis.window = { devicePixelRatio: 3, addEventListener: on('window'), AudioContext: FakeAudioContext };
@@ -156,7 +157,7 @@ runFrames(0.1);
 expectText('home screen title', 'Mad Games');
 expectText('home screen', 'Play');
 expectText('home screen', 'Refresh');
-expectText('version label', 'Version 0.2.1 (dev)');
+expectText('version label', 'Version 0.2.2 (dev)');
 tap(W / 2, H * 0.45 + 29);
 expectText('game list', 'Magic Blood');
 expectText('game list', 'Glyph Arena');
@@ -240,6 +241,19 @@ const palW = (W - 32 - 32) / 5;
 tap(16 + 4 * (palW + 8) + palW / 2, H - 100 + 46 + 20);
 if (!field(10000) || field(10000).value !== '5') throw new Error(`Start did not add a block: ${field(10000) && field(10000).value}`);
 console.log('ok  Start adds a block with the plain number');
+// Copy and Paste in the editor's bar: Back, Copy, Paste, Reset.
+const barW = (W - 50) / 4;
+tap(10 + barW + 10 + barW / 2, 36);
+if (clipboardText !== '5') throw new Error(`editor Copy did not copy the equation: ${clipboardText}`);
+clipboardText = '2 | × (Time | + -1';
+tap(10 + 2 * (barW + 10) + barW / 2, 36);
+await new Promise((r) => setTimeout(r, 0));
+runFrames(0.05);
+if (!(storage.get('magicblood.debug') || '').includes('Spawn Cap: 2 | × (Time | + -1)\n')) throw new Error(`Paste did not set the stack: ${storage.get('magicblood.debug')}`);
+expectText('paste note', 'Pasted. A group had no end, so it closes at the bottom');
+const minus = field(10000 + 3 * 2);
+if (!minus || minus.type !== 'number' || minus.value !== '-1') throw new Error(`negative field wrong: ${minus && minus.type} ${minus && minus.value}`);
+console.log('ok  editor Copy and Paste, and number slots take a minus sign');
 tap(68, 36);
 expectText('editor Back returns to the debug menu', 'Spawn now');
 tap(68, 36);

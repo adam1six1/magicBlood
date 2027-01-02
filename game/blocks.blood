@@ -3,8 +3,10 @@
 /// first block is the start (Time in seconds, Score, Kills or a number); each block after is one
 /// step with a slot for a number, a variable or a group. A group (Adam, Jan 1: "I like groups") is
 /// a mini stack of its own, worked out first and used as the slot's value: 10 − (Time × 0.5).
-/// Stacks are kept flat, in the order they're shown, with each block's `depth`: a group's blocks
-/// follow the block whose slot holds it, one deeper. An empty stack falls back to its game's plain
+/// Stacks are kept flat, in the order they're shown (Adam, Jan 2: Group start and Group end
+/// blocks): the block whose slot says Group starts the group, the rows after it are inside it, and
+/// a Group end block (`BK_END`) closes it, like brackets. Each block's `depth` is worked out from
+/// those (`fix_depths`). The first block inside a group is its start. An empty stack falls back to its game's plain
 /// number for that value (Adam: "have it start empty"). This file holds the stacks, running them, and
 /// writing and reading them as text; the editor screen is in `block_editor.blood`.
 namespace magicblood
@@ -20,6 +22,8 @@ pub const BK_MAX: u64 = 6
 pub const BK_CLAMP: u64 = 7
 pub const BK_ROUND: u64 = 8
 pub const BK_POWER: u64 = 9
+/// Closes the group the nearest open Group start above it began.
+pub const BK_END: u64 = 10
 /// The step kinds, in the palette's order.
 pub fn step_kinds() -> Vec<u64> { [BK_ADD, BK_SUB, BK_MUL, BK_DIV, BK_MIN, BK_MAX, BK_CLAMP, BK_ROUND, BK_POWER] }
 
@@ -28,18 +32,18 @@ pub const VAR_NUMBER: u64 = 0
 pub const VAR_TIME: u64 = 1
 pub const VAR_SCORE: u64 = 2
 pub const VAR_KILLS: u64 = 3
-/// The slot holds the group that follows the block, one level deeper.
+/// The slot holds the group that follows the block, up to its Group end.
 pub const VAR_GROUP: u64 = 4
 pub const VAR_COUNT: u64 = 5
 
-/// The most blocks in one stack, start and groups included.
+/// The most blocks in one stack, start and groups included; Group ends don't count.
 pub const MAX_BLOCKS: u64 = 10
 /// How deep groups can go inside each other.
 pub const MAX_DEPTH: u64 = 3
 
 /// One block. `var` says what the first slot holds (a variable, the number `a`, or a group);
 /// Clamp's second slot is always the number `b`. `depth` is 0 in the stack itself, 1 inside a
-/// group, and so on.
+/// group (its Group end included), and so on; `fix_depths` works it out.
 @derive(Copy, Eq)
 pub struct Block { kind: u64, var: u64 = VAR_NUMBER, a: f32 = 0.0, b: f32 = 0.0, depth: u64 = 0 }
 
@@ -100,38 +104,105 @@ pub fn slot_value(b: Block, v: Vars) -> f32 {
     if b.var == VAR_TIME { v.time } else if b.var == VAR_SCORE { v.score } else if b.var == VAR_KILLS { v.kills } else { b.a }
 }
 
-/// Where block i's subtree ends: the index after it and any group inside it.
-pub fn subtree_end(stack: [Block], i: u64) -> u64 {
-    let d = stack[i].depth
-    loop (j: u64 = i + 1) {
-        if j >= stack.len() || stack[j].depth <= d { break j }
-        continue(j + 1)
+/// Whether block b starts a group: its slot says Group, and the rows up to its Group end are it.
+pub fn opens_group(b: Block) -> bool { b.kind != BK_END && b.var == VAR_GROUP }
+
+/// Works out every block's depth from the Group starts and ends above it. Returns false when they
+/// don't pair up (a Group end with no group, or a group with no end).
+pub fn fix_depths(mut stack: Vec<Block>) -> bool {
+    let d: u64 = 0
+    let ok = true
+    for i in 0..stack.len() {
+        let b = stack[i]
+        if b.kind == BK_END {
+            if d == 0 {
+                ok = false
+                stack[i] = Block { depth: 0, ..b }
+            } else {
+                stack[i] = Block { depth: d, ..b }
+                d -= 1
+            }
+        } else {
+            stack[i] = Block { depth: d, ..b }
+            if opens_group(b) { d += 1 }
+        }
     }
+    ok && d == 0
 }
 
-/// Whether block i starts a group (it follows the block whose slot holds the group).
+/// How many blocks a stack holds, not counting Group ends.
+pub fn block_count(stack: [Block]) -> u64 {
+    let n: u64 = 0
+    for b in stack {
+        if b.kind != BK_END { n += 1 }
+    }
+    n
+}
+
+/// The Group end that closes the group block i starts, or the stack's length if it has none.
+pub fn group_close(stack: [Block], i: u64) -> u64 {
+    let open: u64 = 1
+    let j = i + 1
+    while j < stack.len() {
+        if stack[j].kind == BK_END {
+            open -= 1
+            if open == 0 { return j }
+        } else if opens_group(stack[j]) {
+            open += 1
+        }
+        j += 1
+    }
+    stack.len()
+}
+
+/// Where block i's subtree ends: the index after it, or after its Group end if it starts a group.
+pub fn subtree_end(stack: [Block], i: u64) -> u64 {
+    if i < stack.len() && opens_group(stack[i]) { std.num.min(group_close(stack, i) + 1, stack.len()) } else { i + 1 }
+}
+
+/// Whether block i is a group's first block, its start (it follows the Group start).
 pub fn starts_group(stack: [Block], i: u64) -> bool {
-    i > 0 && i < stack.len() && stack[i - 1].var == VAR_GROUP && stack[i - 1].depth + 1 == stack[i].depth
+    i > 0 && i < stack.len() && opens_group(stack[i - 1]) && stack[i].kind != BK_END
 }
 
-/// The blocks of the group (or stack) that starts at i: i and its siblings after it.
+/// The blocks of the group (or stack) that starts at i: i and its siblings after it, up to the
+/// group's end.
 pub fn siblings(stack: [Block], i: u64) -> Vec<u64> {
     let list: Vec<u64> = []
     if i >= stack.len() { return list }
     let d = stack[i].depth
     let j = i
-    while j < stack.len() && stack[j].depth == d {
+    while j < stack.len() && stack[j].kind != BK_END && stack[j].depth == d {
         list.push(j)
         j = subtree_end(stack, j)
     }
     list
 }
 
+/// Whether a stack is one the editor can show and run: groups pair up with their ends, each
+/// starts with a start block, no other start anywhere, at most `MAX_BLOCKS` blocks and groups
+/// no deeper than `MAX_DEPTH`.
+pub fn valid_stack(stack: [Block]) -> bool {
+    if stack.is_empty() { return true }
+    let s: Vec<Block> = []
+    for b in stack { s.push(b) }
+    if !fix_depths(mut s) { return false }
+    if block_count(s.view_of()) > MAX_BLOCKS { return false }
+    for i in 0..s.len() {
+        let b = s[i]
+        if b.depth > MAX_DEPTH { return false }
+        let first = i == 0 || starts_group(s.view_of(), i)
+        if first != (b.kind == BK_START) { return false }
+        if opens_group(b) && (i + 1 >= s.len() || s[i + 1].kind != BK_START) { return false }
+    }
+    true
+}
+
 /// What block i's first slot is worth: a variable, its number, or its group worked out.
 pub fn slot_at(stack: [Block], i: u64, v: Vars) -> f32 {
     let b = stack[i]
     if b.var != VAR_GROUP { return slot_value(b, v) }
-    if i + 1 < stack.len() && stack[i + 1].depth == b.depth + 1 { run_group(stack, i + 1, v) } else { 0.0 }
+    if i + 1 < stack.len() && stack[i + 1].kind != BK_END { run_group(stack, i + 1, v) } else { 0.0 }
 }
 
 /// Runs the group (or stack) that starts at i, top to bottom. A step that can't be worked out
@@ -224,7 +295,7 @@ pub fn slot_text(b: Block) -> str {
 /// Block i's first slot as text; a group goes in parentheses.
 pub fn slot_text_at(stack: [Block], i: u64) -> str {
     if stack[i].var != VAR_GROUP { return slot_text(stack[i]) }
-    if i + 1 < stack.len() && stack[i + 1].depth == stack[i].depth + 1 { "(${group_text(stack, i + 1)})" } else { "()" }
+    if i + 1 < stack.len() && stack[i + 1].kind != BK_END { "(${group_text(stack, i + 1)})" } else { "()" }
 }
 
 /// Block i as text: "Time", "× 0.08", "− (Time | × 0.5)", "Clamp 1 10", "Round".
@@ -303,6 +374,7 @@ priv fn read_slot(t: str, kind: u64, depth: u64) -> Option<Vec<Block>> {
         let .Some(inner) = read_group(w[1..(w.len() - 1)], depth + 1) else { return .None }
         let out: Vec<Block> = [Block { kind: kind, var: VAR_GROUP, depth: depth }]
         for b in inner { out.push(b) }
+        out.push(Block { kind: BK_END, depth: depth + 1 })
         return .Some(out)
     }
     for var in 1..VAR_GROUP {
@@ -363,13 +435,52 @@ priv fn read_group(line: str, depth: u64) -> Option<Vec<Block>> {
     .Some(blocks)
 }
 
-/// Reads a stack line ("Time | − (Time | × 0.5)"). Returns nothing if any block can't be read
-/// or there are too many. An empty line is an empty stack.
+/// Reads a stack line ("Time | − (Time | × 0.5)"), with how many groups had no closing bracket:
+/// those close at the end of the line. Returns nothing if any block can't be read, a bracket
+/// closes nothing, or there are too many blocks. An empty line is an empty stack.
+pub fn read_stack_note(line: str) -> Option<(Vec<Block>, u64)> {
+    let t = line.trim()
+    if t.is_empty() { return .Some(([], 0)) }
+    let open: u64 = 0
+    for i in 0..t.len() {
+        let c = t.byte(i)
+        if c == 40 { open += 1 }
+        if c == 41 {
+            if open == 0 { return .None }
+            open -= 1
+        }
+    }
+    let full = t.clone()
+    for _ in 0..open { full.push(")") }
+    let .Some(blocks) = read_group(full, 0) else { return .None }
+    if !fix_depths(mut blocks) || !valid_stack(blocks.view_of()) { return .None }
+    .Some((blocks, open))
+}
+
+/// Reads a stack line (see `read_stack_note`).
 pub fn read_stack(line: str) -> Option<Vec<Block>> {
-    if line.trim().is_empty() { return .Some([]) }
-    let .Some(blocks) = read_group(line, 0) else { return .None }
-    if blocks.len() > MAX_BLOCKS { return .None }
+    let .Some((blocks, _)) = read_stack_note(line) else { return .None }
     .Some(blocks)
+}
+
+/// Reads an equation pasted into the editor for value `d`: a stack line, or the "Name: stack"
+/// line for `d` out of a longer text (like the debug menu's Copy). Returns the stack and how many
+/// groups had no closing bracket, or nothing when no equation can be read.
+pub fn read_pasted(text: str, d: u64) -> Option<(Vec<Block>, u64)> {
+    let first: str = ""
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        let colon = t.find(":") ?? std.u64.MAX
+        if colon != std.u64.MAX && t[0..colon].trim() == diff_name(d) {
+            let rest = t[(colon + 1)..t.len()].trim()
+            if rest.is_empty() { return .None }
+            return read_stack_note(rest)
+        }
+        if first.is_empty() && colon == std.u64.MAX { first = t.clone() }
+    }
+    if first.is_empty() { return .None }
+    read_stack_note(first)
 }
 
 /// Applies every "Name: stack" line in `text` that names a difficulty value and reads cleanly.

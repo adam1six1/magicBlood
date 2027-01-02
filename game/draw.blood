@@ -15,7 +15,8 @@
 ///                  of its normal speed (1000 = normal; higher is higher and a little shorter)
 ///   9 RELOAD       reload the page from the server, skipping cached copies
 ///  10 FIELD        row x y w h byte_count bytes... (padded): a number field the player can type
-///                  into, showing `bytes`; the page sends what they type back with `mb_type`
+///                  into, showing `bytes`; the page sends what they type back with `mb_type`.
+///                  A row with `FIELD_SIGNED` set takes negative numbers (the page strips it)
 ///  11 SAVE         key_count key... (padded) byte_count bytes... (padded): save this text on the
 ///                  device under `key`; the page hands it back with `mb_load` on the next visit
 ///  12 IMAGE        id x y w h: draw picture `id` (the page's list of art files) in that box
@@ -193,6 +194,12 @@ pub fn number_field(mut out: [u8], mut pen: Pen, row: u64, b: Rect, s: str) {
     }
     pen.n = pen.n + len + pad
 }
+
+/// A number field that takes a minus sign: the row word carries `FIELD_SIGNED`, so the page
+/// brings up a keyboard with one.
+pub const FIELD_SIGNED: u64 = 0x40000000
+
+pub fn signed_field(mut out: [u8], mut pen: Pen, row: u64, b: Rect, s: str) { number_field(mut out, mut pen, row | FIELD_SIGNED, b, s) }
 
 pub fn save(mut out: [u8], mut pen: Pen, key: str, s: str) {
     let kpad = (4 - key.len() % 4) % 4

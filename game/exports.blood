@@ -93,6 +93,24 @@ pub fn mb_take_clipboard(handle: u64, mut out: [u8]) -> u32 {
     n.to_u32()
 }
 
+/// 1 if the block editor's Paste was just pressed (then cleared), else 0. The page asks right
+/// after each tap, reads the clipboard and hands the text to `mb_paste`.
+@export("mb_take_paste")
+pub fn mb_take_paste(handle: u64) -> u32 {
+    let .Some(a) = std.hot.try_box_take<App>(handle) else { return 0 }
+    let asked = a.paste_requested
+    a.paste_requested = false
+    let _ = std.hot.try_box_put(handle, move a)
+    if asked { 1 } else { 0 }
+}
+
+/// The clipboard's text for the block editor's Paste; `ok` is 0 when the page couldn't read it.
+@export("mb_paste")
+pub fn mb_paste(handle: u64, text: [u8], ok: u32) {
+    let t = std.text.from_utf8_slice(text) ?? ""
+    let _ = std.hot.try_with_box_mut(handle) { mut a: App => paste_stack(mut a, t, ok != 0) }
+}
+
 @export("mb_hidden")
 pub fn mb_hidden(handle: u64) {
     let _ = std.hot.try_with_box_mut(handle) { mut a: App => auto_pause(mut a) }
@@ -156,6 +174,8 @@ pub fn root(flag: u32) -> u32 {
         let buf: [u8; 4] = [0u8, 0u8, 0u8, 0u8]
         let _ = mb_storage_keys(mut buf)
         let _ = mb_take_clipboard(h, mut buf)
+        let _ = mb_take_paste(h)
+        mb_paste(h, label, 1)
         let _ = mb_image(h, mut buf)
         let _ = mb_frame(h, 0.016, mut buf)
         let samples: [f32; 4] = [0.0, 0.0, 0.0, 0.0]

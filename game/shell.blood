@@ -7,7 +7,7 @@ namespace magicblood
 /// The app's version, shown on the home screen (Adam, Jan 2: "switch to version numbers").
 /// major.minor.patch: bump the patch every build; Adam decides when something is a minor bump.
 /// 0.2.0 = one minor per minigame.
-pub const VERSION: str = "0.2.1"
+pub const VERSION: str = "0.2.2"
 
 pub const SCREEN_HOME: u64 = 0
 pub const SCREEN_PLAY: u64 = 1
@@ -128,6 +128,13 @@ pub struct App {
     drag: u64 = DRAG_NONE
     drag_index: u64 = 0
     drag_at: Pt = Pt { x: 0.0, y: 0.0 }
+    /// The Group start whose delete-group window is up (`NO_ROW`: none).
+    block_confirm: u64 = NO_ROW
+    /// A short message under the editor's title (Copied, Pasted...) and how long it stays.
+    block_note: str = ""
+    block_note_timer: f32 = 0.0
+    /// The editor's Paste was just pressed; the page reads the clipboard and calls `mb_paste`.
+    paste_requested: bool = false
     /// Frame time in milliseconds, smoothed, for the stats.
     frame_ms: f32 = 16.7
     /// Each game's own state.
@@ -308,6 +315,7 @@ pub fn game_stack(a: App, d: u64) -> Vec<Block> {
 
 /// Replaces the current game's difficulty stack `d` and saves it.
 pub fn set_game_stack(mut a: App, d: u64, move stack: Vec<Block>) {
+    let _ = fix_depths(mut stack)
     // Worked out again right away, so the editor's "now" shows the new value.
     if a.current == GAME_ARENA {
         a.arena.stacks[d] = stack
@@ -324,6 +332,13 @@ pub fn set_game_stack(mut a: App, d: u64, move stack: Vec<Block>) {
 /// The current game's plain number for difficulty value d (used while its stack is empty).
 pub fn game_plain(a: App, d: u64) -> f32 {
     if a.current == GAME_ARENA { a.arena.tune[AROW_PLAIN + d] } else { a.magic_blood.tune[ROW_PLAIN + d] }
+}
+
+/// The current game's debug row for the block editor's Max Time box, and its value in seconds.
+pub fn game_graph_row(a: App) -> u64 { if a.current == GAME_ARENA { AROW_GRAPH } else { ROW_GRAPH } }
+
+pub fn game_graph_time(a: App) -> f32 {
+    if a.current == GAME_ARENA { a.arena.tune[AROW_GRAPH] } else { a.magic_blood.tune[ROW_GRAPH] }
 }
 
 /// Whether the current game shows difficulty value d on screen while playing.
@@ -626,15 +641,26 @@ pub fn press_button(mut a: App, b: u64) {
         }
     } else if b == BUTTON_BLOCKS_BACK {
         a.drag = DRAG_NONE
+        a.block_confirm = NO_ROW
         a.screen = SCREEN_DEBUG
+    } else if b == BUTTON_BLOCKS_COPY {
+        copy_stack(mut a)
+    } else if b == BUTTON_BLOCKS_PASTE {
+        a.paste_requested = true
+    } else if b == BUTTON_GROUP_ALL {
+        delete_group(mut a, false)
+    } else if b == BUTTON_GROUP_KEEP {
+        delete_group(mut a, true)
+    } else if b == BUTTON_GROUP_CANCEL {
+        a.block_confirm = NO_ROW
     } else if b == BUTTON_BLOCKS_RESET {
         let fresh = if a.current == GAME_ARENA { default_stack(a.block_diff) } else { mb_default_stack(a.block_diff) }
         set_game_stack(mut a, a.block_diff, move fresh)
     } else if b >= BUTTON_PALETTE && b < BUTTON_PALETTE + 20 {
         add_block(mut a, b - BUTTON_PALETTE)
-    } else if b >= BUTTON_BLOCK_VAR && b < BUTTON_BLOCK_VAR + MAX_BLOCKS {
+    } else if b >= BUTTON_BLOCK_VAR && b < BUTTON_BLOCK_VAR + MAX_ROWS {
         cycle_var(mut a, b - BUTTON_BLOCK_VAR)
-    } else if b >= BUTTON_BLOCK_DELETE && b < BUTTON_BLOCK_DELETE + MAX_BLOCKS {
+    } else if b >= BUTTON_BLOCK_DELETE && b < BUTTON_BLOCK_DELETE + MAX_ROWS {
         delete_block(mut a, b - BUTTON_BLOCK_DELETE)
     } else if b == BUTTON_PAUSE {
         release_fingers(mut a)
@@ -662,6 +688,7 @@ pub fn tick(mut a: App, dt_in: f32) {
     if dt_in > 0.0 && dt_in < 1.0 { a.frame_ms = a.frame_ms * 0.9 + dt_in * 1000.0 * 0.1 }
     let dt = std.f32.clamp(dt_in, 0.0, 0.05)
     a.copied_timer = std.f32.max(a.copied_timer - dt, 0.0)
+    a.block_note_timer = std.f32.max(a.block_note_timer - dt, 0.0)
     if !a.fading.is_empty() {
         a.fade_age += dt
         if a.fade_age >= FADE_SECONDS { a.fading.clear() }

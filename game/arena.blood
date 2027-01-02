@@ -56,7 +56,9 @@ pub const AROW_PLAIN: u64 = 10
 pub const AROW_SHOW: u64 = 13
 /// The shared rows (`shared_tune`) start here.
 pub const AROW_SHARED: u64 = 16
-pub const ARENA_ROWS: u64 = 27
+/// How far the block editor's graph goes (its Max Time box; not listed in the menu).
+pub const AROW_GRAPH: u64 = 27
+pub const ARENA_ROWS: u64 = 28
 
 /// Where the joystick sits. Floating: it appears wherever a thumb first touches under the arena.
 pub const STICK_BOTTOM_LEFT: u64 = 0
@@ -420,6 +422,8 @@ pub fn arena_tune(id: u64) -> Tune {
         plain_tune(id - AROW_PLAIN)
     } else if id >= AROW_SHOW && id < AROW_SHOW + DIFF_COUNT {
         show_tune(id - AROW_SHOW)
+    } else if id == AROW_GRAPH {
+        graph_tune()
     } else {
         shared_tune(id - AROW_SHARED)
     }
@@ -455,6 +459,7 @@ pub fn arena_enemy_order() -> Vec<u64> {
 pub fn arena_all_order() -> Vec<u64> {
     let all = arena_order()
     for id in arena_enemy_order() { all.push(id) }
+    all.push(AROW_GRAPH)
     all
 }
 
