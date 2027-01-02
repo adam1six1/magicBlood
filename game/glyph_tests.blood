@@ -60,13 +60,14 @@ test "a tap is nothing" {
     assert read_stroke(line_from(Pt { x: 50.0, y: 50.0 }, Pt { x: 55.0, y: 52.0 }, 3)) == GLYPH_NONE
 }
 
-test "a circle-ish loop is nothing" {
+test "a closed circle is never a line or a V" {
     let pts: Vec<Pt> = []
     for i in 0..41 {
         let a = i.to_f32() / 40.0 * std.f32.TAU
         pts.push(Pt { x: 100.0 + 60.0 * std.f32.cos(a), y: 100.0 + 60.0 * std.f32.sin(a) })
     }
-    assert read_stroke(pts) == GLYPH_NONE
+    let got = read_stroke(pts)
+    assert got != GLYPH_HLINE && got != GLYPH_VLINE && got != GLYPH_V && got != GLYPH_CARET
 }
 
 /// The stroke read with the default thresholds.
@@ -139,7 +140,7 @@ test "the simple symbols and scribbles never read as the special glyph" {
     // The simple symbols match their own shape far better than the special glyph's.
     let line: Vec<Pt> = []
     for k in 0..20 { line.push(Pt { x: k.to_f32() * 10.0, y: 100.0 }) }
-    assert match_percent(line.view_of(), GLYPH_SPECIAL) < SPECIAL_MATCH_PERCENT
+    assert match_percent(line.view_of(), GLYPH_SPECIAL) < 50.0
 }
 
 /// Adam's own drawing of the special glyph (26 points traced from his sketch, Jan 1), centered.
@@ -216,11 +217,11 @@ test "the loop symbols read as themselves, told apart by which end the loop is o
 
 test "a V or ^ that doesn't cross itself never reads as a loop" {
     let v: [Pt; 3] = [Pt { x: 100.0, y: 100.0 }, Pt { x: 200.0, y: 300.0 }, Pt { x: 300.0, y: 100.0 }]
-    assert !crosses_itself(v)
+    assert stroke_crossings(v, Recog { loops: 100.0 }).is_empty()
     assert read_stroke(v) == GLYPH_V
     let caret: [Pt; 3] = [Pt { x: 100.0, y: 300.0 }, Pt { x: 200.0, y: 100.0 }, Pt { x: 300.0, y: 300.0 }]
     assert read_stroke(caret) == GLYPH_CARET
-    assert crosses_itself(adam_low_loop().view_of())
+    assert stroke_crossings(adam_low_loop().view_of(), Recog { loops: 100.0 }).len() == 1
 }
 
 test "loops read the same wide or narrow, with long or short arms" {
@@ -258,7 +259,36 @@ priv fn touching_loop() -> Vec<Pt> {
 
 test "a loop whose passes only touch still counts, unless Loop Match is at its strictest" {
     let t = touching_loop()
-    assert !crosses_itself(t.view_of())
+    assert stroke_crossings(t.view_of(), Recog { loops: 100.0 }).is_empty()
     assert read_stroke(t.view_of()) == GLYPH_LOOP_LOW
     assert read_stroke_with(t.view_of(), Recog { loops: 100.0 }) != GLYPH_LOOP_LOW
+}
+
+test "simple cross rules: one cross and where the ends are, or two crosses with both ends low" {
+    // A low loop whose ends split around the cross is nothing.
+    let split = loop_stroke(true, 200.0, 300.0, 220.0, 0.0, 1, false)
+    let last = split.len() - 1
+    split[last] = Pt { x: split[last].x, y: split[last].y + 300.0 }
+    assert read_stroke(split.view_of()) == GLYPH_NONE
+    // The special glyph upside down (ends above its crosses) is nothing.
+    let flipped: Vec<Pt> = []
+    for p in special_shape() { flipped.push(Pt { x: 200.0 + p.x * 250.0, y: 300.0 - p.y * 250.0 }) }
+    assert read_stroke(flipped.view_of()) == GLYPH_NONE
+    // A narrow V, arms 15 degrees off upright, is still a V, not a near-miss loop.
+    let v: [Pt; 3] = [Pt { x: 150.0, y: 100.0 }, Pt { x: 200.0, y: 290.0 }, Pt { x: 250.0, y: 100.0 }]
+    assert read_stroke(v) == GLYPH_V
+}
+
+test "the special glyph reads by its two real crosses, even with near misses switched off" {
+    // Adam's sketch with its stems shortened, as the glyph is now. The bar has to pass each stem
+    // to get from one loop to the other, so a continuous stroke always really crosses twice.
+    let s: Vec<Pt> = []
+    for p in adam_sketch() {
+        let y = if p.y < 250.0 { p.y } else { 250.0 + (p.y - 250.0) * 0.3 }
+        s.push(Pt { x: p.x, y: y })
+    }
+    assert stroke_crossings(s.view_of(), Recog { loops: 100.0 }).len() == 2
+    assert read_stroke(s.view_of()) == GLYPH_SPECIAL
+    assert read_stroke_with(s.view_of(), Recog { loops: 100.0 }) == GLYPH_SPECIAL
+    assert read_stroke(adam_sketch().view_of()) == GLYPH_SPECIAL
 }

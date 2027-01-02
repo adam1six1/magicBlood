@@ -34,7 +34,7 @@ pub fn maker_tunes() -> Vec<Tune> {
     all
 }
 
-pub fn maker_order() -> Vec<u64> { [SH_TILT, SH_MIN_STROKE, SH_STRAIGHT, SH_DEPTH, SH_BEND, SH_SPECIAL_MATCH, SH_LOOP_MATCH] }
+pub fn maker_order() -> Vec<u64> { [SH_TILT, SH_MIN_STROKE, SH_STRAIGHT, SH_DEPTH, SH_BEND, SH_LOOP_MATCH] }
 
 pub fn maker_set_row(mut g: Maker, id: u64, v: f32) {
     if id >= MAKER_ROWS { return }
