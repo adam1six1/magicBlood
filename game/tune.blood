@@ -119,7 +119,7 @@ pub fn shared_tune(k: u64) -> Tune {
     } else if k == SH_SPECIAL_MATCH {
         Tune { section: "Drawing", name: "Special Match", unit: "% match to read the special glyph", lo: 30.0, hi: 99.0, def: SPECIAL_MATCH_PERCENT }
     } else if k == SH_LOOP_MATCH {
-        Tune { section: "Drawing", name: "Loop Match", unit: "% match to read a loop symbol", lo: 20.0, hi: 99.0, def: LOOP_MATCH_PERCENT }
+        Tune { section: "Drawing", name: "Loop Match", unit: "% how strict the loop check is", lo: 0.0, hi: 100.0, def: LOOP_MATCH_PERCENT }
     } else if k == SH_TIME_SCALE {
         Tune { section: "Tools", name: "Time Scale", unit: "times normal speed", lo: 0.1, hi: 4.0, def: 1.0 }
     } else if k == SH_INVINCIBLE {
@@ -146,7 +146,7 @@ pub struct Recog {
     bend: f32 = 0.22
     /// How closely (percent) a stroke must match the special glyph's shape to read as it.
     special: f32 = SPECIAL_MATCH_PERCENT
-    /// How closely a stroke that crosses itself must match a loop symbol's shape.
+    /// How strict the loop check is (see `read_loop`).
     loops: f32 = LOOP_MATCH_PERCENT
 }
 

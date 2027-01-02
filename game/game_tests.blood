@@ -999,7 +999,7 @@ test "stack text reads back, and broken text is refused" {
 
 test "Magic Blood's defaults are Adam's pasted values (Jan 2)" {
     let g = MagicBlood.new(390.0, 844.0, 7)
-    let pasted = "Time Scale: 1\nInvincible: Off\nPause Spawning: Off\nShow Hitboxes: Off\nShow Stats: Off\nPlain Spawn Cap: 5\nPlain Base Speed: 1\nPlain Spawn Gap: 0.2\nLanes: 3\nBase Fall Time: 7\nGravity: 4\nStagger: 0.1\nPitch Step: 1\nSlide Time: 0.15\nMeter Max: 50\nMeter Power: 2\nLine Tilt: 25\nMin Stroke: 40\nLine Wobble: 12\nV Corner Depth: 45\nV Arm Wobble: 22\nSpecial Match: 50\nLoop Match: 45\nGrey Speed: 1\nGrey Min Balloons: 1\nGrey Max Balloons: 3\nYellow Chance: 15\nYellow Speed: 1\nYellow Balloons: 5\nSpecial Chance: 5\nSpecial Speed: 1\nLane Opens At: 67\nSpawn Cap: 999\nBase Speed: 1 | × Time | ÷ 20 | Max 1\nSpawn Gap: 1\n"
+    let pasted = "Time Scale: 1\nInvincible: Off\nPause Spawning: Off\nShow Hitboxes: Off\nShow Stats: Off\nPlain Spawn Cap: 5\nPlain Base Speed: 1\nPlain Spawn Gap: 0.2\nLanes: 3\nBase Fall Time: 7\nGravity: 4\nStagger: 0.1\nPitch Step: 1\nSlide Time: 0.15\nMeter Max: 50\nMeter Power: 2\nLine Tilt: 25\nMin Stroke: 40\nLine Wobble: 12\nV Corner Depth: 45\nV Arm Wobble: 22\nSpecial Match: 50\nLoop Match: 50\nGrey Speed: 1\nGrey Min Balloons: 1\nGrey Max Balloons: 3\nYellow Chance: 15\nYellow Speed: 1\nYellow Balloons: 5\nSpecial Chance: 5\nSpecial Speed: 1\nLane Opens At: 67\nSpawn Cap: 999\nBase Speed: 1 | × Time | ÷ 20 | Max 1\nSpawn Gap: 1\n"
     assert settings_text(g) == pasted
     // Reset comes back to them, stacks included; Glyph Arena's stacks still start empty.
     type_row(mut g, ROW_YELLOW_SPEED, "2")

@@ -54,42 +54,121 @@ pub fn all_glyphs() -> Vec<u64> {
     [GLYPH_HLINE, GLYPH_VLINE, GLYPH_V, GLYPH_CARET, GLYPH_LOOP_LOW, GLYPH_LOOP_HIGH]
 }
 
-/// How closely a self-crossing stroke must match a loop symbol to read as it (Loop Match).
-pub const LOOP_MATCH_PERCENT: f32 = 45.0
+/// How strict the loop check is, 0 to 100 (Loop Match): how close the two passes must come
+/// when they don't quite cross, and how far past the crossing the arms must reach.
+pub const LOOP_MATCH_PERCENT: f32 = 50.0
 
-/// A loop symbol's clean shape, centered, longest side 1. The loop is a teardrop: two straight
-/// sides from the crossing out to a round end; each arm runs from its outer end in to the
-/// crossing and on along one side. `low` puts the loop at the bottom; false flips it.
+/// A loop symbol's clean shape, centered, longest side 1 (Adam, Jan 2: wide and round like his
+/// drawings). The loop is a circle; each arm runs straight from its outer end, through the
+/// crossing just above the circle, and on into it, meeting it head on. `low` puts the loop at the
+/// bottom; false flips it.
 pub fn loop_shape(low: bool) -> Vec<Pt> {
-    let r: f32 = 0.12     // the loop's round end
-    let h: f32 = 0.3      // from the crossing to the round end's center
-    let arm: f32 = 0.4    // how far each arm reaches past the crossing
-    let spread: f32 = 1.5 // how much wider the arms open than the loop's sides
-    let side = std.f32.sqrt(h * h - r * r)
-    // Where the loop's right side meets its round end; the left side mirrors it.
-    let tx = side * r / h
-    let ty = side * side / h
-    let ux = tx / side
-    let uy = ty / side
+    let r: f32 = 0.2      // the loop's radius, centered at (0, 0)
+    let arm: f32 = 0.5    // how far each arm reaches past the crossing
+    let k = 0.70710677    // cos 45°: the arms meet the circle at 45°
+    let cross = Pt { x: 0.0, y: -2.0 * k * r }
+    let into = Pt { x: k * r, y: -k * r }
+    let start = Pt { x: cross.x - arm * k, y: cross.y - arm * k }
     let pts: Vec<Pt> = []
-    let start = Pt { x: -arm * ux * spread, y: -arm * uy }
-    for k in 0..9 { pts.push(Pt { x: start.x * (1.0 - k.to_f32() / 8.0), y: start.y * (1.0 - k.to_f32() / 8.0) }) }
-    for k in 1..9 { pts.push(Pt { x: tx * k.to_f32() / 8.0, y: ty * k.to_f32() / 8.0 }) }
-    // Round the end, from the right side's end through the bottom to the left side's end.
-    let a0 = std.f32.atan2(ty - h, tx)
-    let a1 = std.f32.atan2(ty - h, -tx) + 2.0 * std.f32.PI
-    let a1 = if a1 - a0 > 2.0 * std.f32.PI { a1 - 2.0 * std.f32.PI } else { a1 }
-    for k in 1..25 {
-        let t = a0 + (a1 - a0) * k.to_f32() / 24.0
-        pts.push(Pt { x: r * std.f32.cos(t), y: h + r * std.f32.sin(t) })
+    for i in 0..12 {
+        let t = i.to_f32() / 12.0
+        pts.push(Pt { x: start.x + (into.x - start.x) * t, y: start.y + (into.y - start.y) * t })
     }
-    for k in 1..9 { pts.push(Pt { x: -tx * (1.0 - k.to_f32() / 8.0), y: ty * (1.0 - k.to_f32() / 8.0) }) }
-    for k in 1..9 { pts.push(Pt { x: -start.x * k.to_f32() / 8.0, y: start.y * k.to_f32() / 8.0 }) }
+    // Round the circle from 45° above the right, through the bottom, to 45° above the left.
+    for i in 0..29 {
+        let t = (-45.0 + 270.0 * i.to_f32() / 28.0) * std.f32.PI / 180.0
+        pts.push(Pt { x: r * std.f32.cos(t), y: r * std.f32.sin(t) })
+    }
+    for i in 1..13 {
+        let t = i.to_f32() / 12.0
+        pts.push(Pt { x: -into.x + (-start.x + into.x) * t, y: into.y + (start.y - into.y) * t })
+    }
     let shape = normalize(pts.view_of())
     if low { return shape }
     let flipped: Vec<Pt> = []
     for p in shape { flipped.push(Pt { x: p.x, y: -p.y }) }
     flipped
+}
+
+/// Reads a loop symbol by how it's built rather than its exact shape, so width, arm length and
+/// drawing direction don't matter:
+///
+/// - the stroke crosses itself once (or its two passes come within a small gap of each other);
+/// - the part between the two passes is the loop: long enough and roundish;
+/// - the two arms are the parts before and after it, of similar length, ending on opposite sides
+///   of the crossing and reaching past it away from the loop.
+///
+/// A loop below the crossing is the low loop, above it the high loop. Anything else: nothing.
+pub fn read_loop(pts: [Pt], r: Recog) -> u64 {
+    if pts.len() < 3 { return GLYPH_NONE }
+    let p = resample(pts, 96)
+    let n = p.len()
+    let (lo, hi) = bounds(p.view_of())
+    let size = std.f32.max(hi.x - lo.x, hi.y - lo.y)
+    if size < 1.0 { return GLYPH_NONE }
+    let strict = std.f32.clamp(r.loops / 100.0, 0.0, 1.0)
+    // Where the stroke crosses itself.
+    let crossings: u64 = 0
+    let ci: u64 = 0
+    let cj: u64 = 0
+    for i in 0..(n - 1) {
+        for j in (i + 2)..(n - 1) {
+            if segments_cross(p[i], p[i + 1], p[j], p[j + 1]) {
+                // A wobble right at the crossing can cross twice in one spot: count it once.
+                let same = crossings > 0 && i <= ci + 6 && j + 1 + 6 >= cj && j + 1 <= cj + 6
+                if !same {
+                    crossings += 1
+                    ci = i
+                    cj = j + 1
+                }
+            }
+        }
+    }
+    if crossings > 1 { return GLYPH_NONE }
+    if crossings == 0 {
+        // A near miss: the closest two points at least a quarter of the stroke apart.
+        let best: f32 = 1000000000.0
+        for i in 0..n {
+            for j in (i + n / 4)..n {
+                let d = dist(p[i], p[j])
+                if d < best {
+                    best = d
+                    ci = i
+                    cj = j
+                }
+            }
+        }
+        if best > (1.0 - strict) * 0.2 * size { return GLYPH_NONE }
+    }
+    let x = Pt { x: (p[ci].x + p[cj].x) * 0.5, y: (p[ci].y + p[cj].y) * 0.5 }
+    let total = path_len(p.view_of())
+    let arm1 = path_len(p[0..(ci + 1)])
+    let arm2 = path_len(p[cj..n])
+    let lp = p[ci..(cj + 1)]
+    if path_len(lp) < 0.25 * total { return GLYPH_NONE }
+    if std.f32.min(arm1, arm2) < 0.1 * total || std.f32.min(arm1, arm2) < 0.33 * std.f32.max(arm1, arm2) { return GLYPH_NONE }
+    // The loop: roundish, and clearly to one side of the crossing.
+    let (llo, lhi) = bounds(lp)
+    let lw = lhi.x - llo.x
+    let lh = lhi.y - llo.y
+    if std.f32.min(lw, lh) < 0.3 * std.f32.max(lw, lh) { return GLYPH_NONE }
+    let cy: f32 = 0.0
+    for q in lp { cy += q.y }
+    cy = cy / lp.len().to_f32()
+    if std.f32.abs(cy - x.y) < 0.15 * size { return GLYPH_NONE }
+    let low = cy > x.y
+    // The arms: ends on opposite sides, reaching past the crossing away from the loop.
+    let e1 = p[0]
+    let e2 = p[n - 1]
+    if (e1.x - x.x) * (e2.x - x.x) >= 0.0 { return GLYPH_NONE }
+    let rise = strict * 0.2 * size
+    if low {
+        if e1.y > x.y - rise || e2.y > x.y - rise { return GLYPH_NONE }
+        GLYPH_LOOP_LOW
+    } else {
+        if e1.y < x.y + rise || e2.y < x.y + rise { return GLYPH_NONE }
+        GLYPH_LOOP_HIGH
+    }
 }
 
 /// Whether a stroke crosses itself, as the loops and the special glyph do and the lines and Vs
@@ -168,23 +247,17 @@ pub fn farthest(pts: [Pt], from: u64, to: u64) -> (u64, f32) {
 ///
 /// The thresholds come from `r`, a game's Drawing debug values (`Recog {}` is the defaults).
 ///
-/// A stroke that crosses itself is compared with the loop symbols' and the special glyph's shapes
-/// first; otherwise a stroke the rules read as nothing is compared with the special glyph's shape.
-/// A shape is read when its match is at least `r.loops` (loops) or `r.special` percent.
+/// Loop symbols are read first, by structure (`read_loop`). Then a stroke that crosses itself, or
+/// one the rules read as nothing, is compared with the special glyph's shape and read as it when
+/// the match is at least `r.special` percent.
 pub fn read_stroke_with(pts: [Pt], r: Recog) -> u64 {
     let basic = read_basic(pts, r)
     if pts.len() < 2 || path_len(pts) < r.min_stroke { return basic }
-    // A stroke that crosses itself is read by shape first: whichever of the loops and the
-    // special glyph it matches best, if that match is good enough. A loop's arms can look like a
-    // V's, so this comes before the rules' answer.
-    if crosses_itself(pts) {
-        let low = match_percent(pts, GLYPH_LOOP_LOW)
-        let high = match_percent(pts, GLYPH_LOOP_HIGH)
-        let special = match_percent(pts, GLYPH_SPECIAL)
-        if special >= r.special && special >= low && special >= high { return GLYPH_SPECIAL }
-        if low >= r.loops && low >= high { return GLYPH_LOOP_LOW }
-        if high >= r.loops { return GLYPH_LOOP_HIGH }
-    }
+    // Loops first (a loop's arms can pass for a V's), then a self-crossing stroke by the
+    // special glyph's shape, then the rules.
+    let looped = read_loop(pts, r)
+    if looped != GLYPH_NONE { return looped }
+    if crosses_itself(pts) && match_percent(pts, GLYPH_SPECIAL) >= r.special { return GLYPH_SPECIAL }
     if basic != GLYPH_NONE { return basic }
     if match_percent(pts, GLYPH_SPECIAL) >= r.special { GLYPH_SPECIAL } else { GLYPH_NONE }
 }

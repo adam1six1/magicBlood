@@ -222,3 +222,43 @@ test "a V or ^ that doesn't cross itself never reads as a loop" {
     assert read_stroke(caret) == GLYPH_CARET
     assert crosses_itself(adam_low_loop().view_of())
 }
+
+test "loops read the same wide or narrow, with long or short arms" {
+    let scales: [(f32, f32); 3] = [(1.7, 1.0), (0.6, 1.0), (1.0, 1.5)]
+    for (sx, sy) in scales {
+        let low: Vec<Pt> = []
+        for p in loop_stroke(true, 0.0, 0.0, 220.0, 3.0, 4, false) { low.push(Pt { x: 200.0 + p.x * sx, y: 300.0 + p.y * sy }) }
+        assert read_stroke(low.view_of()) == GLYPH_LOOP_LOW
+        let high: Vec<Pt> = []
+        for p in loop_stroke(false, 0.0, 0.0, 220.0, 3.0, 4, true) { high.push(Pt { x: 200.0 + p.x * sx, y: 300.0 + p.y * sy }) }
+        assert read_stroke(high.view_of()) == GLYPH_LOOP_HIGH
+    }
+    // A big round loop with short arms: a wide circle under a small cross.
+    let stubby: Vec<Pt> = []
+    for i in 0..8 { stubby.push(Pt { x: 140.0 + i.to_f32() * 8.0, y: 180.0 + i.to_f32() * 8.0 }) }
+    for i in 0..40 {
+        let t = (-45.0 + 270.0 * i.to_f32() / 39.0) * std.f32.PI / 180.0
+        stubby.push(Pt { x: 200.0 + 60.0 * std.f32.cos(t), y: 285.0 + 60.0 * std.f32.sin(t) })
+    }
+    for i in 0..8 { stubby.push(Pt { x: 200.0 + i.to_f32() * 8.0, y: 232.0 - i.to_f32() * 8.0 }) }
+    assert read_stroke(stubby.view_of()) == GLYPH_LOOP_LOW
+}
+
+/// A low loop whose two passes touch at the top without crossing.
+priv fn touching_loop() -> Vec<Pt> {
+    let pts: Vec<Pt> = []
+    for i in 0..10 { pts.push(Pt { x: 110.0 + i.to_f32() * 9.5, y: 110.0 + i.to_f32() * 9.5 }) }
+    for i in 0..41 {
+        let t = (-96.0 - 348.0 * i.to_f32() / 40.0) * std.f32.PI / 180.0
+        pts.push(Pt { x: 200.0 + 55.0 * std.f32.cos(t), y: 260.0 + 55.0 * std.f32.sin(t) })
+    }
+    for i in 0..10 { pts.push(Pt { x: 210.0 + i.to_f32() * 9.5, y: 200.0 - i.to_f32() * 9.5 }) }
+    pts
+}
+
+test "a loop whose passes only touch still counts, unless Loop Match is at its strictest" {
+    let t = touching_loop()
+    assert !crosses_itself(t.view_of())
+    assert read_stroke(t.view_of()) == GLYPH_LOOP_LOW
+    assert read_stroke_with(t.view_of(), Recog { loops: 100.0 }) != GLYPH_LOOP_LOW
+}
