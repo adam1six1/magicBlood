@@ -157,7 +157,7 @@ runFrames(0.1);
 expectText('home screen title', 'Mad Games');
 expectText('home screen', 'Play');
 expectText('home screen', 'Refresh');
-expectText('version label', 'Version 0.2.2 (dev)');
+expectText('version label', 'Version 0.2.3 (dev)');
 tap(W / 2, H * 0.45 + 29);
 expectText('game list', 'Magic Blood');
 expectText('game list', 'Glyph Arena');

@@ -1005,7 +1005,7 @@ test "stack text reads back, and broken text is refused" {
 
 test "Magic Blood's defaults are Adam's pasted values (Jan 2)" {
     let g = MagicBlood.new(390.0, 844.0, 7)
-    let pasted = "Time Scale: 1\nInvincible: Off\nPause Spawning: Off\nShow Hitboxes: Off\nShow Stats: Off\nPlain Spawn Cap: 5\nPlain Base Speed: 1\nPlain Spawn Gap: 0.2\nShow Spawn Cap: Off\nShow Base Speed: Off\nShow Spawn Gap: Off\nLanes: 3\nBase Fall Time: 7\nGravity: 4\nStagger: 0.1\nPitch Step: 1\nSlide Time: 0.15\nMeter Max: 50\nMeter Power: 2\nLine Tilt: 25\nMin Stroke: 40\nLine Wobble: 12\nV Corner Depth: 45\nV Arm Wobble: 22\nLoop Match: 50\nGrey Speed: 1\nGrey Min Balloons: 1\nGrey Max Balloons: 3\nYellow Chance: 15\nYellow Speed: 1\nYellow Balloons: 5\nSpecial Chance: 5\nSpecial Speed: 1\nLane Opens At: 67\nGraph Max Time: 180\nSpawn Cap: 999\nBase Speed: 1 | × Time | ÷ 20 | Max 1 | Min 10\nSpawn Gap: 1\n"
+    let pasted = "Time Scale: 1\nInvincible: Off\nPause Spawning: Off\nShow Hitboxes: Off\nShow Stats: Off\nPlain Spawn Cap: 5\nPlain Base Speed: 1\nPlain Spawn Gap: 0.2\nShow Spawn Cap: Off\nShow Base Speed: Off\nShow Spawn Gap: Off\nLanes: 3\nBase Fall Time: 7\nGravity: 4\nStagger: 0.1\nPitch Step: 1\nSlide Time: 0.15\nMeter Max: 50\nMeter Power: 2\nLine Tilt: 25\nMin Stroke: 40\nLine Wobble: 12\nV Corner Depth: 45\nV Arm Wobble: 22\nLoop Match: 50\nGrey Speed: 1\nGrey Min Balloons: 1\nGrey Max Balloons: 3\nYellow Chance: 15\nYellow Speed: 1\nYellow Balloons: 5\nSpecial Chance: 5\nSpecial Speed: 1\nLane Opens At: 67\nGraph Max Time: 180\nSpawn Cap: 999\nBase Speed: 1 | × Time | ÷ 50 | Max 1 | Min 2\nSpawn Gap: (Time | × -0.025) | + 2 | Clamp 1 2\n"
     assert settings_text(g) == pasted
     // Reset comes back to them, stacks included; Glyph Arena's stacks still start empty.
     type_row(mut g, ROW_YELLOW_SPEED, "2")
@@ -1015,14 +1015,18 @@ test "Magic Blood's defaults are Adam's pasted values (Jan 2)" {
     let a = Arena.new(1)
     assert a.stacks[DIFF_CAP].is_empty() && a.stacks[DIFF_GAP].is_empty()
     start_run(mut g)
-    // 999 is held at the cap's top; speed stays 1 for 20 s, then climbs with time.
-    assert g.cap_now == 50.0 && g.gap_now == 1.0 && g.speed_now == 1.0
-    g.alive_time = 40.0
+    // 999 is held at the cap's top. Speed stays 1 for 50 s, reaches 2 at 100 s and stays there;
+    // the spawn gap starts at 2 s and shrinks to 1 s by 40 s.
+    assert g.cap_now == 50.0 && g.gap_now == 2.0 && g.speed_now == 1.0
+    g.alive_time = 20.0
     work_out_difficulty(mut g)
-    assert g.speed_now == 2.0
+    assert std.f32.abs(g.gap_now - 1.5) < 0.001 && g.speed_now == 1.0
+    g.alive_time = 75.0
+    work_out_difficulty(mut g)
+    assert g.gap_now == 1.0 && std.f32.abs(g.speed_now - 1.5) < 0.001
     g.alive_time = 400.0
     work_out_difficulty(mut g)
-    assert g.speed_now == 10.0
+    assert g.speed_now == 2.0 && g.gap_now == 1.0
 }
 
 test "no two enemies in a row spawn in the same lane" {
@@ -1082,5 +1086,5 @@ test "the home screen shows the version" {
     assert frame_texts(a).contains("Version ${VERSION} (dev)")
     a.build = "abc1234"
     assert frame_texts(a).contains("Version ${VERSION}")
-    assert VERSION == "0.2.2"
+    assert VERSION == "0.2.3"
 }

@@ -7,7 +7,7 @@ namespace magicblood
 /// The app's version, shown on the home screen (Adam, Jan 2: "switch to version numbers").
 /// major.minor.patch: bump the patch every build; Adam decides when something is a minor bump.
 /// 0.2.0 = one minor per minigame.
-pub const VERSION: str = "0.2.2"
+pub const VERSION: str = "0.2.3"
 
 pub const SCREEN_HOME: u64 = 0
 pub const SCREEN_PLAY: u64 = 1
