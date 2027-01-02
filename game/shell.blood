@@ -4,6 +4,11 @@
 /// and the shell reaches them through the small `game_*` functions below.
 namespace magicblood
 
+/// The app's version, shown on the home screen (Adam, Jan 2: "switch to version numbers").
+/// major.minor.patch: bump the patch every build; Adam decides when something is a minor bump.
+/// 0.2.0 = one minor per minigame.
+pub const VERSION: str = "0.2.0"
+
 pub const SCREEN_HOME: u64 = 0
 pub const SCREEN_PLAY: u64 = 1
 pub const SCREEN_PAUSED: u64 = 2
@@ -319,6 +324,11 @@ pub fn set_game_stack(mut a: App, d: u64, move stack: Vec<Block>) {
 /// The current game's plain number for difficulty value d (used while its stack is empty).
 pub fn game_plain(a: App, d: u64) -> f32 {
     if a.current == GAME_ARENA { a.arena.tune[AROW_PLAIN + d] } else { a.magic_blood.tune[ROW_PLAIN + d] }
+}
+
+/// Whether the current game shows difficulty value d on screen while playing.
+pub fn game_shows(a: App, d: u64) -> bool {
+    if a.current == GAME_ARENA { a.arena.tune[AROW_SHOW + d] > 0.5 } else if a.current == GAME_MAGIC_BLOOD { a.magic_blood.tune[ROW_SHOW + d] > 0.5 } else { false }
 }
 
 pub fn game_diff_now(a: App, d: u64) -> f32 {

@@ -219,6 +219,13 @@ pub fn draw_debug_overlay(mut out: [u8], mut pen: Pen, a: App) {
         text(mut out, mut pen, 20.0, y, 13.0, COLOR_DIM, ALIGN_LEFT, "Time x${trim_number(fixed(game_shared(a, SH_TIME_SCALE), 2))}")
         y += 18.0
     }
+    // The difficulty values switched on in the debug menu, live.
+    for d in 0..DIFF_COUNT {
+        if game_shows(a, d) {
+            text(mut out, mut pen, 20.0, y, 13.0, COLOR_TEXT, ALIGN_LEFT, "${diff_name(d)}: ${num_text(std.f32.round(game_diff_now(a, d) * 100.0) / 100.0)}")
+            y += 18.0
+        }
+    }
     if game_shared_on(a, SH_STATS) {
         for (label, value) in game_stats(a) {
             text(mut out, mut pen, 20.0, y, 13.0, COLOR_DIM, ALIGN_LEFT, "${label}: ${value}")
@@ -240,9 +247,9 @@ pub fn render(mut out: [u8], a: App) -> u64 {
         text(mut out, mut pen, mid, a.h * 0.3, std.f32.min(a.w * 0.12, 56.0), COLOR_TEXT, ALIGN_CENTER, "Mad Games")
         draw_button(mut out, mut pen, button_rect(a, home_buttons_top(a), 0), "Play")
         draw_button(mut out, mut pen, button_rect(a, home_buttons_top(a), 1), "Refresh")
-        if !a.build.is_empty() {
-            text(mut out, mut pen, mid, a.h - 18.0, 13.0, COLOR_DIM, ALIGN_CENTER, "Build ${a.build}")
-        }
+        // The version (Adam, Jan 2); a local build says so.
+        let label = if a.build == "dev" { "Version ${VERSION} (dev)" } else { "Version ${VERSION}" }
+        text(mut out, mut pen, mid, a.h - 18.0, 13.0, COLOR_DIM, ALIGN_CENTER, label)
     } else if a.screen == SCREEN_LIST {
         text(mut out, mut pen, mid, list_buttons_top(a) - 56.0, 30.0, COLOR_TEXT, ALIGN_CENTER, "Games")
         for g in 0..GAME_COUNT {

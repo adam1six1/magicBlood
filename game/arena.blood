@@ -52,9 +52,11 @@ pub const AROW_SPECIAL_CHANCE: u64 = 8
 pub const AROW_SPECIAL_SPEED: u64 = 9
 /// The plain difficulty numbers (`AROW_PLAIN + d`), used while that value's stack is empty.
 pub const AROW_PLAIN: u64 = 10
+/// The Show on screen switches (`AROW_SHOW + d`).
+pub const AROW_SHOW: u64 = 13
 /// The shared rows (`shared_tune`) start here.
-pub const AROW_SHARED: u64 = 13
-pub const ARENA_ROWS: u64 = 24
+pub const AROW_SHARED: u64 = 16
+pub const ARENA_ROWS: u64 = 27
 
 /// Where the joystick sits. Floating: it appears wherever a thumb first touches under the arena.
 pub const STICK_BOTTOM_LEFT: u64 = 0
@@ -416,6 +418,8 @@ pub fn arena_tune(id: u64) -> Tune {
         Tune { section: "Popping", name: "Pitch Step", unit: "semitones higher each pop", lo: 0.0, hi: 12.0, def: CHAIN_PITCH_SEMITONES }
     } else if id >= AROW_PLAIN && id < AROW_PLAIN + DIFF_COUNT {
         plain_tune(id - AROW_PLAIN)
+    } else if id >= AROW_SHOW && id < AROW_SHOW + DIFF_COUNT {
+        show_tune(id - AROW_SHOW)
     } else {
         shared_tune(id - AROW_SHARED)
     }
@@ -433,6 +437,7 @@ pub fn arena_order() -> Vec<u64> {
         AROW_SHARED + SH_TIME_SCALE, AROW_SHARED + SH_INVINCIBLE, AROW_SHARED + SH_PAUSE_SPAWN,
         AROW_SHARED + SH_HITBOXES, AROW_SHARED + SH_STATS,
         AROW_PLAIN + DIFF_CAP, AROW_PLAIN + DIFF_SPEED, AROW_PLAIN + DIFF_GAP,
+        AROW_SHOW + DIFF_CAP, AROW_SHOW + DIFF_SPEED, AROW_SHOW + DIFF_GAP,
         AROW_CROSS_TIME, AROW_TURN_RATE, AROW_CIRCLE_SIZE,
         AROW_PLAYER_SPEED, AROW_PLAYER_SIZE,
         AROW_STAGGER, AROW_PITCH_STEP,

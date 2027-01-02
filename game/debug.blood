@@ -25,9 +25,11 @@ pub const ROW_METER_POWER: u64 = 16
 /// The plain difficulty numbers, one per difficulty value (`ROW_PLAIN + d`), used while that
 /// value's block stack is empty.
 pub const ROW_PLAIN: u64 = 17
+/// The Show on screen switches, one per difficulty value (`ROW_SHOW + d`).
+pub const ROW_SHOW: u64 = 20
 /// The shared rows (`shared_tune`) start here.
-pub const ROW_SHARED: u64 = 20
-pub const DEBUG_ROWS: u64 = 31
+pub const ROW_SHARED: u64 = 23
+pub const DEBUG_ROWS: u64 = 34
 
 pub fn mb_tune(id: u64) -> Tune {
     if id == ROW_BASE_FALL {
@@ -66,6 +68,8 @@ pub fn mb_tune(id: u64) -> Tune {
         Tune { section: "Meter", name: "Meter Power", unit: "kills per stroke raised to this", lo: 0.0, hi: 4.0, def: 2.0 }
     } else if id >= ROW_PLAIN && id < ROW_PLAIN + DIFF_COUNT {
         plain_tune(id - ROW_PLAIN)
+    } else if id >= ROW_SHOW && id < ROW_SHOW + DIFF_COUNT {
+        show_tune(id - ROW_SHOW)
     } else {
         shared_tune(id - ROW_SHARED)
     }
@@ -83,6 +87,7 @@ pub fn mb_order() -> Vec<u64> {
         ROW_SHARED + SH_TIME_SCALE, ROW_SHARED + SH_INVINCIBLE, ROW_SHARED + SH_PAUSE_SPAWN,
         ROW_SHARED + SH_HITBOXES, ROW_SHARED + SH_STATS,
         ROW_PLAIN + DIFF_CAP, ROW_PLAIN + DIFF_SPEED, ROW_PLAIN + DIFF_GAP,
+        ROW_SHOW + DIFF_CAP, ROW_SHOW + DIFF_SPEED, ROW_SHOW + DIFF_GAP,
         ROW_LANES,
         ROW_BASE_FALL, ROW_GRAVITY,
         ROW_STAGGER, ROW_PITCH_STEP, ROW_SLIDE,
@@ -209,6 +214,9 @@ pub fn plain_tune(d: u64) -> Tune {
         Tune { section: "Difficulty", name: "Plain Spawn Gap", unit: unit, lo: lo, hi: hi, def: PLAIN_GAP }
     }
 }
+
+/// Adam, Jan 2: a switch per difficulty value to show its live value while playing.
+pub fn show_tune(d: u64) -> Tune { toggle_tune("Difficulty", "Show ${diff_name(d)}", "its value on screen while playing") }
 
 pub fn tune_items(specs: Vec<Tune>, values: [f32], order: [u64]) -> Vec<DebugItem> {
     let items: Vec<DebugItem> = []
