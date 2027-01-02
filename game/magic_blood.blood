@@ -93,15 +93,20 @@ pub struct MagicBlood {
 
 pub const NO_LANE: u64 = 1000000
 
-/// Magic Blood's default difficulty stacks (Adam's values, Jan 2): Spawn Cap 6 and Spawn Gap 1 s
-/// as one-block stacks, Base Speed empty (its plain number, 1).
+/// Magic Blood's default difficulty stacks (Adam's values, Jan 2): Spawn Cap 999 (held at the
+/// cap's top, 50), Base Speed 1 × Time ÷ 20, at least 1, and Spawn Gap 1 s.
 pub fn mb_default_stack(d: u64) -> Vec<Block> {
     if d == DIFF_CAP {
-        [Block { kind: BK_START, a: 6.0 }]
-    } else if d == DIFF_GAP {
-        [Block { kind: BK_START, a: 1.0 }]
+        [Block { kind: BK_START, a: 999.0 }]
+    } else if d == DIFF_SPEED {
+        [
+            Block { kind: BK_START, a: 1.0 },
+            Block { kind: BK_MUL, var: VAR_TIME },
+            Block { kind: BK_DIV, a: 20.0 },
+            Block { kind: BK_MAX, a: 1.0 },
+        ]
     } else {
-        []
+        [Block { kind: BK_START, a: 1.0 }]
     }
 }
 
