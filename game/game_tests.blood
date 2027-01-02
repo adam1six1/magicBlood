@@ -495,11 +495,12 @@ test "all kinds share the base speed, each at its own multiplier" {
     set_row(mut g, ROW_YELLOW_SPEED, 0.5)
     assert fall_speed(g, KIND_GREY) == FIELD_RATIO / 5.0
     assert std.f32.abs(fall_speed(g, KIND_YELLOW) - FIELD_RATIO / 10.0) < 0.0001
-    assert std.f32.abs(fall_speed(g, KIND_SPECIAL) - FIELD_RATIO / 5.0 * SPECIAL_SPEED) < 0.0001
-    // Today's falls by default: grey 7 s, yellow about 9 s.
+    assert std.f32.abs(fall_speed(g, KIND_SPECIAL) - FIELD_RATIO / 5.0 * MB_SPECIAL_SPEED) < 0.0001
+    // By default (Adam's values, Jan 2) every kind falls in 7 s.
     let h = MagicBlood.new(390.0, 844.0, 7)
     assert std.f32.abs(fall_time(h, KIND_GREY) - 7.0) < 0.001
-    assert std.f32.abs(fall_time(h, KIND_YELLOW) - 9.0) < 0.05
+    assert std.f32.abs(fall_time(h, KIND_YELLOW) - 7.0) < 0.001
+    assert std.f32.abs(fall_time(h, KIND_SPECIAL) - 7.0) < 0.001
     start_run(mut g)
     g.spawn_timer = 100000.0
     let glyphs: [u64; 1] = [GLYPH_V]
@@ -588,7 +589,7 @@ test "debug values and difficulty stacks round-trip through the saved text" {
     let text = settings_text(g)
     assert text.contains("Gravity: 0.8\n")
     assert text.contains("Special Chance: 12\n")
-    assert text.contains("Spawn Cap: \n")
+    assert text.contains("Spawn Cap: 6\n")
     assert text.contains("Spawn Gap: Score | ÷ -4 | Clamp 0.1 2 | Round\n")
     let h = MagicBlood.new(390.0, 844.0, 1)
     load_settings(mut h, text)
@@ -650,14 +651,14 @@ test "remaining balloons slide together and stay centered after a pop" {
 test "the defaults keep today's values, and Reset goes back to them" {
     let g = MagicBlood.new(390.0, 844.0, 7)
     let text = settings_text(g)
-    let want: [str; 10] = ["Base Fall Time: 7\n", "Grey Speed: 1\n", "Yellow Speed: 0.78\n", "Special Speed: 0.95\n", "Special Chance: 5\n", "Yellow Chance: 15\n", "Lanes: 3\n", "Plain Spawn Cap: 5\n", "Plain Base Speed: 1\n", "Plain Spawn Gap: 0.2\n"]
+    let want: [str; 10] = ["Base Fall Time: 7\n", "Grey Speed: 1\n", "Yellow Speed: 1\n", "Special Speed: 1\n", "Special Chance: 5\n", "Yellow Chance: 15\n", "Lanes: 3\n", "Plain Spawn Cap: 5\n", "Plain Base Speed: 1\n", "Plain Spawn Gap: 0.2\n"]
     for line in want { assert text.contains(line) }
     type_row(mut g, ROW_LANES, "1")
     let four: Vec<Block> = [Block { kind: BK_START, a: 4.0 }]
     g.stacks[DIFF_CAP] = four
     reset_settings(mut g)
     assert row_text(g, ROW_LANES) == "3"
-    assert g.stacks[DIFF_CAP].is_empty()
+    assert stack_text(g.stacks[DIFF_CAP].view_of()) == "6"
 }
 
 /// How many 4-byte words the draw command at byte `i` takes.
@@ -911,6 +912,9 @@ test "spawning fills up to the cap, one every spawn gap" {
     let g = MagicBlood.new(390.0, 844.0, 3)
     set_row(mut g, ROW_SPECIAL_CHANCE, 0.0)
     set_row(mut g, ROW_PLAIN + DIFF_CAP, 3.0)
+    set_row(mut g, ROW_PLAIN + DIFF_GAP, 0.2)
+    g.stacks[DIFF_CAP] = []
+    g.stacks[DIFF_GAP] = []
     start_run(mut g)
     assert g.cap_now == 3.0
     // 0.2 s apart: three enemies within about 0.6 s, then no more until the cap rises.
@@ -991,4 +995,40 @@ test "stack text reads back, and broken text is refused" {
     assert read_stack("Time | + (1 | + (2 | + (3 | + (4))))") is .None
     assert read_stack("Time | + (1") is .None
     assert read_stack("Time | Clamp (1) 3") is .None
+}
+
+test "Magic Blood's defaults are Adam's pasted values (Jan 2)" {
+    let g = MagicBlood.new(390.0, 844.0, 7)
+    let pasted = "Time Scale: 1\nInvincible: Off\nPause Spawning: Off\nShow Hitboxes: Off\nShow Stats: Off\nPlain Spawn Cap: 5\nPlain Base Speed: 1\nPlain Spawn Gap: 0.2\nLanes: 3\nBase Fall Time: 7\nGravity: 4\nStagger: 0.1\nPitch Step: 1\nSlide Time: 0.15\nMeter Max: 50\nMeter Power: 2\nLine Tilt: 25\nMin Stroke: 40\nLine Wobble: 12\nV Corner Depth: 45\nV Arm Wobble: 22\nSpecial Match: 50\nGrey Speed: 1\nGrey Min Balloons: 1\nGrey Max Balloons: 3\nYellow Chance: 15\nYellow Speed: 1\nYellow Balloons: 5\nSpecial Chance: 5\nSpecial Speed: 1\nLane Opens At: 67\nSpawn Cap: 6\nBase Speed: \nSpawn Gap: 1\n"
+    assert settings_text(g) == pasted
+    // Reset comes back to them, stacks included; Glyph Arena's stacks still start empty.
+    type_row(mut g, ROW_YELLOW_SPEED, "2")
+    g.stacks[DIFF_CAP] = []
+    reset_settings(mut g)
+    assert settings_text(g) == pasted
+    let a = Arena.new(1)
+    assert a.stacks[DIFF_CAP].is_empty() && a.stacks[DIFF_GAP].is_empty()
+    start_run(mut g)
+    assert g.cap_now == 6.0 && g.gap_now == 1.0 && g.speed_now == 1.0
+}
+
+test "no two enemies in a row spawn in the same lane" {
+    let g = quiet_run()
+    let last = NO_LANE
+    for _ in 0..200 {
+        assert spawn_kind(mut g, KIND_GREY)
+        let lane = g.enemies[g.enemies.len() - 1].lane
+        assert lane != last
+        last = lane
+    }
+    // With one lane the rule can't hold, so it doesn't stop spawning.
+    let h = quiet_run()
+    set_row(mut h, ROW_LANES, 1.0)
+    assert spawn_kind(mut h, KIND_GREY) && spawn_kind(mut h, KIND_GREY)
+    // Two lanes, one held by a special enemy: the next spawn can't use the other lane twice.
+    let k = quiet_run()
+    set_row(mut k, ROW_LANES, 2.0)
+    assert spawn_kind(mut k, KIND_SPECIAL)
+    assert spawn_kind(mut k, KIND_GREY)
+    assert !spawn_kind(mut k, KIND_GREY)
 }

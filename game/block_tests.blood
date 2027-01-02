@@ -71,8 +71,11 @@ test "the debug menu links to the Enemies page and each difficulty editor" {
     assert a.screen == SCREEN_PLAY
 }
 
-test "stacks start empty and use the plain number; Start begins one with it" {
+test "an empty stack uses the plain number; Start begins one with it" {
     let a = editor_app()
+    // Magic Blood's Spawn Cap starts as 6 (Adam's values); emptied, it uses the plain number.
+    assert cap_text(a) == "6"
+    set_game_stack(mut a, DIFF_CAP, move [])
     assert game_stack(a, DIFF_CAP).is_empty()
     tick(mut a, 0.016)
     assert game_diff_now(a, DIFF_CAP) == PLAIN_CAP
@@ -89,7 +92,7 @@ test "stacks start empty and use the plain number; Start begins one with it" {
     assert game_stack(a, DIFF_CAP).is_empty()
     tap_at(mut a, mid(palette_rect(a, pal(BK_START))))
     press_button(mut a, BUTTON_BLOCKS_RESET)
-    assert game_stack(a, DIFF_CAP).is_empty()
+    assert cap_text(a) == "6"
 }
 
 test "tapping a palette block adds it at the end; dragging one drops it where it lands" {

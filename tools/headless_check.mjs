@@ -225,19 +225,21 @@ fire('pointerup', 100, 520);
 runFrames(0.05);
 tap(195, 688);
 expectText('spawn cap editor', 'Spawn Cap');
-expectText('spawn cap editor starts empty', 'No blocks yet');
-// Start sits last in the palette (second row, fifth place).
-const palW = (W - 32 - 32) / 5;
-tap(16 + 4 * (palW + 8) + palW / 2, H - 100 + 46 + 20);
+expectText('spawn cap editor starts at 6', '6');
 const startField = field(10000);
-if (!startField || startField.style.display !== 'block' || startField.value !== '5') throw new Error(`Start block field missing: ${startField && startField.value}`);
+if (!startField || startField.style.display !== 'block' || startField.value !== '6') throw new Error(`Start block field missing: ${startField && startField.value}`);
 document.activeElement = startField; startField.value = '4'; startField.blur();
 runFrames(0.05);
 if (!(storage.get('magicblood.debug') || '').includes('Spawn Cap: 4\n')) throw new Error(`edited stack not saved: ${storage.get('magicblood.debug')}`);
-console.log('ok  Start adds a block, and typing in it saves the stack');
-// Its X (right end of the first row) empties the stack again.
+console.log('ok  typing in a block saves the stack');
+// Its X (right end of the first row) empties the stack.
 tap(W - 16 - 22, 64 + 104 + 20);
 expectText('X deletes the block', 'No blocks yet');
+// Start sits last in the palette (second row, fifth place) and brings back a block.
+const palW = (W - 32 - 32) / 5;
+tap(16 + 4 * (palW + 8) + palW / 2, H - 100 + 46 + 20);
+if (!field(10000) || field(10000).value !== '5') throw new Error(`Start did not add a block: ${field(10000) && field(10000).value}`);
+console.log('ok  Start adds a block with the plain number');
 tap(68, 36);
 expectText('editor Back returns to the debug menu', 'Spawn now');
 tap(68, 36);

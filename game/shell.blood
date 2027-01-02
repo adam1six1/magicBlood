@@ -301,12 +301,15 @@ pub fn game_stack(a: App, d: u64) -> Vec<Block> {
 
 /// Replaces the current game's difficulty stack `d` and saves it.
 pub fn set_game_stack(mut a: App, d: u64, move stack: Vec<Block>) {
+    // Worked out again right away, so the editor's "now" shows the new value.
     if a.current == GAME_ARENA {
         a.arena.stacks[d] = stack
         a.arena.settings_dirty = true
+        arena_difficulty(mut a.arena)
     } else {
         a.magic_blood.stacks[d] = stack
         a.magic_blood.settings_dirty = true
+        work_out_difficulty(mut a.magic_blood)
     }
 }
 
@@ -613,7 +616,8 @@ pub fn press_button(mut a: App, b: u64) {
         a.drag = DRAG_NONE
         a.screen = SCREEN_DEBUG
     } else if b == BUTTON_BLOCKS_RESET {
-        set_game_stack(mut a, a.block_diff, move default_stack(a.block_diff))
+        let fresh = if a.current == GAME_ARENA { default_stack(a.block_diff) } else { mb_default_stack(a.block_diff) }
+        set_game_stack(mut a, a.block_diff, move fresh)
     } else if b >= BUTTON_PALETTE && b < BUTTON_PALETTE + 20 {
         add_block(mut a, b - BUTTON_PALETTE)
     } else if b >= BUTTON_BLOCK_VAR && b < BUTTON_BLOCK_VAR + MAX_BLOCKS {

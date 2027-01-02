@@ -231,7 +231,8 @@ pub fn spawn_kind(mut g: MagicBlood, kind: u64) -> bool {
     let lanes = lane_count(g)
     let open: Vec<u64> = []
     for lane in 0..lanes {
-        if !lane_held(g, lane) { open.push(lane) }
+        // Never the lane the last enemy spawned in, unless there's only one.
+        if !lane_held(g, lane) && (lane != g.last_lane || lanes == 1) { open.push(lane) }
     }
     if open.is_empty() { return false }
     let lane = open[std.num.min((next_unit(mut g) * open.len().to_f32()).to_u64(), open.len() - 1)]
@@ -249,6 +250,7 @@ pub fn spawn_kind(mut g: MagicBlood, kind: u64) -> bool {
     for e in mut g.enemies {
         if e.id == id { e.lane = lane }
     }
+    g.last_lane = lane
     true
 }
 

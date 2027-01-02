@@ -51,7 +51,7 @@ pub fn mb_tune(id: u64) -> Tune {
     } else if id == ROW_SPECIAL_CHANCE {
         Tune { section: "Special", name: "Special Chance", unit: "% of spawns", lo: 0.0, hi: 100.0, def: SPECIAL_CHANCE * 100.0 }
     } else if id == ROW_SPECIAL_SPEED {
-        Tune { section: "Special", name: "Special Speed", unit: "times the base fall speed", lo: 0.1, hi: 5.0, def: SPECIAL_SPEED }
+        Tune { section: "Special", name: "Special Speed", unit: "times the base fall speed", lo: 0.1, hi: 5.0, def: MB_SPECIAL_SPEED }
     } else if id == ROW_LANE_OPENS {
         Tune { section: "Special", name: "Lane Opens At", unit: "% of the way down; its lane stays clear till then", lo: 0.0, hi: 100.0, def: LANE_OPENS * 100.0 }
     } else if id == ROW_STAGGER {
@@ -123,7 +123,7 @@ pub fn set_row(mut g: MagicBlood, id: u64, v: f32) {
 /// Every debug value back to its default.
 pub fn reset_settings(mut g: MagicBlood) {
     g.tune = tune_defaults(mb_tunes())
-    g.stacks = default_stacks()
+    g.stacks = mb_default_stacks()
     g.settings_dirty = true
 }
 
