@@ -13,6 +13,11 @@ pub const GLYPH_CARET: u64 = 4
 /// Adam's special glyph (Jan 1): one stroke up a left stem, around a loop to the left, across a
 /// bar, around a loop to the right and down a right stem. Only the special enemy shows it.
 pub const GLYPH_SPECIAL: u64 = 5
+/// Adam's loop symbols (Jan 2), regular symbols like the lines and Vs: a loop at the bottom with
+/// its two arms crossing above it and going up and out (low loop), and the same upside down, a
+/// loop at the top with the arms crossing below it and going down and out (high loop).
+pub const GLYPH_LOOP_LOW: u64 = 6
+pub const GLYPH_LOOP_HIGH: u64 = 7
 
 /// The special glyph's clean shape (Adam, Jan 1: "Clean it up"), following his drawing's path:
 /// straight up the left stem, a round loop out to the left over the top that comes back in at bar
@@ -46,7 +51,69 @@ pub fn special_shape() -> Vec<Pt> {
 
 /// Every symbol a regular enemy can show (the special glyph is never among them).
 pub fn all_glyphs() -> Vec<u64> {
-    [GLYPH_HLINE, GLYPH_VLINE, GLYPH_V, GLYPH_CARET]
+    [GLYPH_HLINE, GLYPH_VLINE, GLYPH_V, GLYPH_CARET, GLYPH_LOOP_LOW, GLYPH_LOOP_HIGH]
+}
+
+/// How closely a self-crossing stroke must match a loop symbol to read as it (Loop Match).
+pub const LOOP_MATCH_PERCENT: f32 = 45.0
+
+/// A loop symbol's clean shape, centered, longest side 1. The loop is a teardrop: two straight
+/// sides from the crossing out to a round end; each arm runs from its outer end in to the
+/// crossing and on along one side. `low` puts the loop at the bottom; false flips it.
+pub fn loop_shape(low: bool) -> Vec<Pt> {
+    let r: f32 = 0.12     // the loop's round end
+    let h: f32 = 0.3      // from the crossing to the round end's center
+    let arm: f32 = 0.4    // how far each arm reaches past the crossing
+    let spread: f32 = 1.5 // how much wider the arms open than the loop's sides
+    let side = std.f32.sqrt(h * h - r * r)
+    // Where the loop's right side meets its round end; the left side mirrors it.
+    let tx = side * r / h
+    let ty = side * side / h
+    let ux = tx / side
+    let uy = ty / side
+    let pts: Vec<Pt> = []
+    let start = Pt { x: -arm * ux * spread, y: -arm * uy }
+    for k in 0..9 { pts.push(Pt { x: start.x * (1.0 - k.to_f32() / 8.0), y: start.y * (1.0 - k.to_f32() / 8.0) }) }
+    for k in 1..9 { pts.push(Pt { x: tx * k.to_f32() / 8.0, y: ty * k.to_f32() / 8.0 }) }
+    // Round the end, from the right side's end through the bottom to the left side's end.
+    let a0 = std.f32.atan2(ty - h, tx)
+    let a1 = std.f32.atan2(ty - h, -tx) + 2.0 * std.f32.PI
+    let a1 = if a1 - a0 > 2.0 * std.f32.PI { a1 - 2.0 * std.f32.PI } else { a1 }
+    for k in 1..25 {
+        let t = a0 + (a1 - a0) * k.to_f32() / 24.0
+        pts.push(Pt { x: r * std.f32.cos(t), y: h + r * std.f32.sin(t) })
+    }
+    for k in 1..9 { pts.push(Pt { x: -tx * (1.0 - k.to_f32() / 8.0), y: ty * (1.0 - k.to_f32() / 8.0) }) }
+    for k in 1..9 { pts.push(Pt { x: -start.x * k.to_f32() / 8.0, y: start.y * k.to_f32() / 8.0 }) }
+    let shape = normalize(pts.view_of())
+    if low { return shape }
+    let flipped: Vec<Pt> = []
+    for p in shape { flipped.push(Pt { x: p.x, y: -p.y }) }
+    flipped
+}
+
+/// Whether a stroke crosses itself, as the loops and the special glyph do and the lines and Vs
+/// don't. Checked on an even 96-point copy: fewer points can smooth a tight crossing away, and a
+/// crossing drawn through the same point twice needs the points moved off it.
+pub fn crosses_itself(pts: [Pt]) -> bool {
+    if pts.len() < 3 { return false }
+    let p = resample(pts, 96)
+    for i in 0..(p.len() - 1) {
+        for j in (i + 2)..(p.len() - 1) {
+            if segments_cross(p[i], p[i + 1], p[j], p[j + 1]) { return true }
+        }
+    }
+    false
+}
+
+priv fn side_of(a: Pt, b: Pt, c: Pt) -> f32 { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+
+priv fn segments_cross(a: Pt, b: Pt, c: Pt, d: Pt) -> bool {
+    let s1 = side_of(a, b, c)
+    let s2 = side_of(a, b, d)
+    let s3 = side_of(c, d, a)
+    let s4 = side_of(c, d, b)
+    ((s1 > 0.0 && s2 < 0.0) || (s1 < 0.0 && s2 > 0.0)) && ((s3 > 0.0 && s4 < 0.0) || (s3 < 0.0 && s4 > 0.0))
 }
 
 /// How far (in degrees) a line may tilt from flat or upright and still count.
@@ -101,11 +168,24 @@ pub fn farthest(pts: [Pt], from: u64, to: u64) -> (u64, f32) {
 ///
 /// The thresholds come from `r`, a game's Drawing debug values (`Recog {}` is the defaults).
 ///
-/// A stroke the rules read as nothing is then compared with the special glyph's shape, and read
-/// as it when the match is at least `r.special` percent.
+/// A stroke that crosses itself is compared with the loop symbols' and the special glyph's shapes
+/// first; otherwise a stroke the rules read as nothing is compared with the special glyph's shape.
+/// A shape is read when its match is at least `r.loops` (loops) or `r.special` percent.
 pub fn read_stroke_with(pts: [Pt], r: Recog) -> u64 {
     let basic = read_basic(pts, r)
-    if basic != GLYPH_NONE || pts.len() < 2 || path_len(pts) < r.min_stroke { return basic }
+    if pts.len() < 2 || path_len(pts) < r.min_stroke { return basic }
+    // A stroke that crosses itself is read by shape first: whichever of the loops and the
+    // special glyph it matches best, if that match is good enough. A loop's arms can look like a
+    // V's, so this comes before the rules' answer.
+    if crosses_itself(pts) {
+        let low = match_percent(pts, GLYPH_LOOP_LOW)
+        let high = match_percent(pts, GLYPH_LOOP_HIGH)
+        let special = match_percent(pts, GLYPH_SPECIAL)
+        if special >= r.special && special >= low && special >= high { return GLYPH_SPECIAL }
+        if low >= r.loops && low >= high { return GLYPH_LOOP_LOW }
+        if high >= r.loops { return GLYPH_LOOP_HIGH }
+    }
+    if basic != GLYPH_NONE { return basic }
     if match_percent(pts, GLYPH_SPECIAL) >= r.special { GLYPH_SPECIAL } else { GLYPH_NONE }
 }
 

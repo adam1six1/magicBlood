@@ -11,6 +11,12 @@ pub fn draw_glyph(mut out: [u8], mut pen: Pen, glyph: u64, c: Pt, r: f32) {
         polyline(mut out, mut pen, pts.view_of(), std.f32.max(r * 0.11, 3.0), COLOR_GLYPH)
         return
     }
+    if glyph == GLYPH_LOOP_LOW || glyph == GLYPH_LOOP_HIGH {
+        let pts: Vec<Pt> = []
+        for p in loop_shape(glyph == GLYPH_LOOP_LOW) { pts.push(Pt { x: c.x + p.x * r * 1.15, y: c.y + p.y * r * 1.15 }) }
+        polyline(mut out, mut pen, pts.view_of(), std.f32.max(r * 0.12, 3.0), COLOR_GLYPH)
+        return
+    }
     if glyph == GLYPH_HLINE {
         let pts: [Pt; 2] = [Pt { x: c.x - s, y: c.y }, Pt { x: c.x + s, y: c.y }]
         polyline(mut out, mut pen, pts, width, COLOR_GLYPH)

@@ -38,6 +38,8 @@ pub const COLOR_HLINE_CIRCLE: u64 = 0x2ec4b6ff
 pub const COLOR_V_CIRCLE: u64 = 0xf2b84bff
 pub const COLOR_VLINE_CIRCLE: u64 = 0xff6f61ff
 pub const COLOR_CARET_CIRCLE: u64 = 0x9b7ff2ff
+pub const COLOR_LOOP_LOW_CIRCLE: u64 = 0x4c9dffff
+pub const COLOR_LOOP_HIGH_CIRCLE: u64 = 0x8bd346ff
 pub const COLOR_SPECIAL_CIRCLE: u64 = 0xff4fa3ff
 pub const COLOR_GLYPH: u64 = 0xffffffff
 pub const COLOR_BOUND: u64 = 0x3d4157ff
@@ -157,6 +159,8 @@ pub fn on_screen(f: Rect, x: f32, y: f32) -> Pt {
 /// Each symbol's color: the balloon showing it takes it, and so does a stroke that matches it.
 pub fn glyph_color(glyph: u64) -> u64 {
     if glyph == GLYPH_SPECIAL { return COLOR_SPECIAL_CIRCLE }
+    if glyph == GLYPH_LOOP_LOW { return COLOR_LOOP_LOW_CIRCLE }
+    if glyph == GLYPH_LOOP_HIGH { return COLOR_LOOP_HIGH_CIRCLE }
     if glyph == GLYPH_HLINE {
         COLOR_HLINE_CIRCLE
     } else if glyph == GLYPH_VLINE {

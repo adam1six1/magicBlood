@@ -254,6 +254,8 @@ pub const ACT_SPAWN: u64 = 10
 
 pub fn glyph_name(glyph: u64) -> str {
     if glyph == GLYPH_SPECIAL { return "special glyph" }
+    if glyph == GLYPH_LOOP_LOW { return "low loop" }
+    if glyph == GLYPH_LOOP_HIGH { return "high loop" }
     if glyph == GLYPH_HLINE {
         "horizontal line"
     } else if glyph == GLYPH_VLINE {

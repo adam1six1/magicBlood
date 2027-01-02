@@ -75,7 +75,7 @@ test "a finger steers while another draws" {
     assert a.arena.score == 1
     assert a.arena.py > 0.0
     assert a.stick_id == 5
-    assert glyphs.len() == 4
+    assert glyphs.len() == 6
 }
 
 test "a stroke pops every circle showing its symbol, nearest first, rising in pitch" {
@@ -295,7 +295,7 @@ test "Glyph Arena tools: invincible, sizes and spawning a chosen symbol" {
     let items = debug_items(a)
     let spawns: u64 = 0
     for it in items { if it.kind == ITEM_ACTION { spawns += 1 } }
-    assert spawns == 6
+    assert spawns == 8
 }
 
 test "special circles carry only the special glyph and move at their own speed" {

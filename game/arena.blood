@@ -54,7 +54,7 @@ pub const AROW_SPECIAL_SPEED: u64 = 9
 pub const AROW_PLAIN: u64 = 10
 /// The shared rows (`shared_tune`) start here.
 pub const AROW_SHARED: u64 = 13
-pub const ARENA_ROWS: u64 = 24
+pub const ARENA_ROWS: u64 = 25
 
 /// Where the joystick sits. Floating: it appears wherever a thumb first touches under the arena.
 pub const STICK_BOTTOM_LEFT: u64 = 0
@@ -437,7 +437,7 @@ pub fn arena_order() -> Vec<u64> {
         AROW_PLAYER_SPEED, AROW_PLAYER_SIZE,
         AROW_STAGGER, AROW_PITCH_STEP,
         AROW_SHARED + SH_TILT, AROW_SHARED + SH_MIN_STROKE, AROW_SHARED + SH_STRAIGHT,
-        AROW_SHARED + SH_DEPTH, AROW_SHARED + SH_BEND, AROW_SHARED + SH_SPECIAL_MATCH,
+        AROW_SHARED + SH_DEPTH, AROW_SHARED + SH_BEND, AROW_SHARED + SH_SPECIAL_MATCH, AROW_SHARED + SH_LOOP_MATCH,
     ]
 }
 

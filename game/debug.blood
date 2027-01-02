@@ -27,7 +27,7 @@ pub const ROW_METER_POWER: u64 = 16
 pub const ROW_PLAIN: u64 = 17
 /// The shared rows (`shared_tune`) start here.
 pub const ROW_SHARED: u64 = 20
-pub const DEBUG_ROWS: u64 = 31
+pub const DEBUG_ROWS: u64 = 32
 
 pub fn mb_tune(id: u64) -> Tune {
     if id == ROW_BASE_FALL {
@@ -88,7 +88,7 @@ pub fn mb_order() -> Vec<u64> {
         ROW_STAGGER, ROW_PITCH_STEP, ROW_SLIDE,
         ROW_METER_MAX, ROW_METER_POWER,
         ROW_SHARED + SH_TILT, ROW_SHARED + SH_MIN_STROKE, ROW_SHARED + SH_STRAIGHT,
-        ROW_SHARED + SH_DEPTH, ROW_SHARED + SH_BEND, ROW_SHARED + SH_SPECIAL_MATCH,
+        ROW_SHARED + SH_DEPTH, ROW_SHARED + SH_BEND, ROW_SHARED + SH_SPECIAL_MATCH, ROW_SHARED + SH_LOOP_MATCH,
     ]
 }
 

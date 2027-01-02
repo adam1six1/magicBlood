@@ -162,3 +162,63 @@ test "Adam's own drawing of the special glyph, with its stems shortened, reads a
     for p in shape { flipped.push(Pt { x: -p.x * 300.0, y: p.y * 300.0 }) }
     assert match_percent(flipped.view_of(), GLYPH_SPECIAL) > 97.0
 }
+
+/// A loop symbol as a drawn stroke, `size` pixels, at (x, y), with a little wobble.
+priv fn loop_stroke(low: bool, x: f32, y: f32, size: f32, wobble: f32, seed: u64, backwards: bool) -> Vec<Pt> {
+    let shape = loop_shape(low)
+    let rng = seed | 1
+    let pts: Vec<Pt> = []
+    for i in 0..shape.len() {
+        let p = shape[if backwards { shape.len() - 1 - i } else { i }]
+        rng = next_rng(rng)
+        let jx = ((rng % 1000).to_f32() / 1000.0 - 0.5) * 2.0 * wobble
+        rng = next_rng(rng)
+        let jy = ((rng % 1000).to_f32() / 1000.0 - 0.5) * 2.0 * wobble
+        pts.push(Pt { x: x + p.x * size + jx, y: y + p.y * size + jy })
+    }
+    pts
+}
+
+@overflow(wrap)
+priv fn next_rng(x: u64) -> u64 { x * 6364136223846793005 + 1442695040888963407 }
+
+/// Adam's two drawings of the loop symbols (Jan 2), traced roughly from his pictures.
+priv fn adam_low_loop() -> Vec<Pt> {
+    let raw: [(f32, f32); 19] = [(78.0, 88.0), (120.0, 100.0), (160.0, 125.0), (210.0, 170.0), (250.0, 205.0), (290.0, 245.0), (330.0, 290.0), (335.0, 350.0), (320.0, 400.0), (275.0, 432.0), (230.0, 432.0), (200.0, 410.0), (190.0, 360.0), (195.0, 300.0), (215.0, 250.0), (250.0, 205.0), (300.0, 160.0), (350.0, 120.0), (405.0, 82.0)]
+    let pts: Vec<Pt> = []
+    for (x, y) in raw { pts.push(Pt { x: x, y: y }) }
+    pts
+}
+
+priv fn adam_high_loop() -> Vec<Pt> {
+    let raw: [(f32, f32); 18] = [(80.0, 438.0), (110.0, 410.0), (135.0, 360.0), (155.0, 290.0), (120.0, 250.0), (95.0, 200.0), (75.0, 140.0), (72.0, 95.0), (100.0, 72.0), (150.0, 72.0), (190.0, 85.0), (207.0, 105.0), (205.0, 150.0), (185.0, 220.0), (150.0, 298.0), (200.0, 320.0), (250.0, 345.0), (300.0, 405.0)]
+    let pts: Vec<Pt> = []
+    for (x, y) in raw { pts.push(Pt { x: x, y: y }) }
+    pts
+}
+
+test "the loop symbols read as themselves, told apart by which end the loop is on" {
+    for seed in 1..8 {
+        for back in [false, true] {
+            let low = loop_stroke(true, 200.0, 300.0, 220.0, 4.0, seed, back)
+            assert read_stroke(low.view_of()) == GLYPH_LOOP_LOW
+            let high = loop_stroke(false, 200.0, 300.0, 220.0, 4.0, seed, back)
+            assert read_stroke(high.view_of()) == GLYPH_LOOP_HIGH
+        }
+    }
+    assert read_stroke(adam_low_loop().view_of()) == GLYPH_LOOP_LOW
+    assert read_stroke(adam_high_loop().view_of()) == GLYPH_LOOP_HIGH
+    // Both are regular symbols; the special glyph still isn't.
+    let regular = all_glyphs()
+    assert regular.len() == 6 && regular.contains(GLYPH_LOOP_LOW) && regular.contains(GLYPH_LOOP_HIGH)
+    assert !regular.contains(GLYPH_SPECIAL)
+}
+
+test "a V or ^ that doesn't cross itself never reads as a loop" {
+    let v: [Pt; 3] = [Pt { x: 100.0, y: 100.0 }, Pt { x: 200.0, y: 300.0 }, Pt { x: 300.0, y: 100.0 }]
+    assert !crosses_itself(v)
+    assert read_stroke(v) == GLYPH_V
+    let caret: [Pt; 3] = [Pt { x: 100.0, y: 300.0 }, Pt { x: 200.0, y: 100.0 }, Pt { x: 300.0, y: 300.0 }]
+    assert read_stroke(caret) == GLYPH_CARET
+    assert crosses_itself(adam_low_loop().view_of())
+}

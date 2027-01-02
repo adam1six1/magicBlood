@@ -90,7 +90,7 @@ test "Glyph Maker's menu is its Drawing values, which change the read-out live" 
     let a = maker_app()
     press_button(mut a, BUTTON_DEBUG)
     let items = debug_items(a)
-    assert items.len() == 7
+    assert items.len() == 8
     assert items[0].kind == ITEM_SECTION && items[0].label == "Drawing"
     debug_type(mut a, SH_TILT, "35")
     assert game_recog(a).tilt == 35.0
