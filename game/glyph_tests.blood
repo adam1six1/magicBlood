@@ -150,8 +150,10 @@ priv fn adam_sketch() -> Vec<Pt> {
     pts
 }
 
-test "Adam's own drawing of the special glyph reads as it against the clean shape" {
-    let sketch = adam_sketch()
+test "Adam's own drawing of the special glyph, with its stems shortened, reads as it" {
+    // His sketch with the stems cut to one loop's height below the bar, as the glyph is now.
+    let sketch: Vec<Pt> = []
+    for p in adam_sketch() { sketch.push(Pt { x: p.x, y: if p.y < 250.0 { p.y } else { 250.0 + (p.y - 250.0) * 0.3 } }) }
     assert read_stroke(sketch.view_of()) == GLYPH_SPECIAL
     assert match_percent(sketch.view_of(), GLYPH_SPECIAL) > 65.0
     // The clean shape is mirror-symmetric: flipped left to right it matches itself backwards.

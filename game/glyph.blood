@@ -22,7 +22,8 @@ pub fn special_shape() -> Vec<Pt> {
     let stem: f32 = 0.15   // stems at x = ±stem
     let r: f32 = 0.14      // loop radius
     let yc: f32 = -0.27    // loop centers' height; the bar runs along their bottoms
-    let bottom: f32 = 0.5  // where both stems end
+    // Where both stems end: one loop's height below the bar (Adam, Jan 2: the stems were long).
+    let bottom: f32 = yc + 3.0 * r
     let arc: u64 = 18      // points per loop
     let pts: Vec<Pt> = []
     for k in 0..9 { pts.push(Pt { x: -stem, y: bottom + (yc - bottom) * k.to_f32() / 8.0 }) }
